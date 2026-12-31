@@ -1,8 +1,9 @@
 # ADR 0001: System-driven, fitness-weighted reproduction (rtNEAT)
 
-- Status: Accepted
+- Status: Superseded in part by [ADR 0003](0003-predator-prey-ecology-richer-neat-and-anti-cheat.md)
 - Date: 2025-XX-XX
 - Supersedes: the "simple continuous reproduction" gate from Milestone A
+- Note: The "Spatial mating + system safety-net" alternative below was later adopted in ADR 0003 once perception and foraging matured: biological agent-driven mating (`OUT_MATE`) now drives normal reproduction while system-driven rtNEAT acts strictly as an extinction-floor rescue.
 
 ## Context
 

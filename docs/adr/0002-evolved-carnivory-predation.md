@@ -1,8 +1,9 @@
 # ADR 0002: Predation as evolved carnivory (not a separate creature type)
 
-- Status: Accepted
+- Status: Amended by [ADR 0003](0003-predator-prey-ecology-richer-neat-and-anti-cheat.md)
 - Date: 2025-XX-XX
 - Context: Milestone D.5
+- Note: ADR 0003 extends this single-population predation model with an explicit heritable `carnivory` diet gene (herbivore/omnivore/obligate-carnivore ecological trade-offs) and 27-input predator–prey perception (`agRelSz`, `agDiet`, `preyX/Y/D`, `predX/Y/D`).
 
 ## Context
 

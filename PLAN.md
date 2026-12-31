@@ -1,74 +1,36 @@
-# PLAN — Milestone A: Playable Core Loop
+# PLAN — Milestone Tracker
 
-**STATUS: COMPLETE ✅** — all 9 steps done; 97 tests green, typecheck + Vite build clean.
-Next: Milestone B (NEAT brains) — see PROJECT.md roadmap.
+All planned core milestones (**A through E**) are **COMPLETE ✅** — 31 test files, 226 tests green, strict typecheck + Vite production build (including Web Worker bundle) clean.
 
-Scope: get a fun, testable, real-time forager loop on screen with a **fixed-topology**
-neural-net brain and simple continuous reproduction. NEAT/rtNEAT come in later milestones
-(see PROJECT.md). Rendering = Canvas 2D behind a `Renderer` interface.
+See [PROJECT.md](PROJECT.md) for the living architecture specification and [docs/adr/](docs/adr/) for key architectural decisions.
 
-## Definition of Done
+---
 
-- [x] `npm run dev` shows a 128×128 biome world with plants, water, and ~150 agents
-  moving, eating, drinking, dying, and reproducing in real time.
-- [x] Pause/resume + speed control work; a basic stats readout updates live.
-- [x] Domain logic is pure and covered by Vitest; `npm run test` and typecheck are green.
+## Completed Milestones
 
-## Steps
+### Milestone A — Playable Core Loop ✅
+- Vite + strict TypeScript + Vitest scaffold (`src/domain`, `src/app`, `src/render`, `src/main.ts`).
+- Deterministic seeded PRNG (`mulberry32`), Perlin noise, 6 biomes (`water`, `desert`, `grassland`, `forest`, `jungle`, `mountains`), toroidal `World`.
+- Agents with energy/hydration/health/age needs, body traits, nearest-k perception, fixed-topology brain, fixed-timestep loop, Canvas2D renderer, and basic stats.
 
-1. **Project scaffold**
-   - Vite + TS (strict) + Vitest. Folder layout: `src/domain`, `src/app`, `src/render`, `src/main.ts`.
-   - Scripts: dev, build, test, typecheck. One smoke test to prove the toolchain.
+### Milestone B — NEAT Brains ✅
+- Innovation-tracked NEAT genomes (`NodeGene`, `ConnectionGene`), innovation-aligned crossover, weight & structural (`addNode`, `addConnection`) mutations, and topological graph evaluation.
 
-2. **Seeded RNG** (domain, TDD)
-   - Deterministic PRNG with an injectable seed; `next()`, `range(min,max)`, `int(n)`, `pick(arr)`.
+### Milestone C — rtNEAT + Speciation ✅
+- Compatibility distance, dynamic speciation threshold, fitness sharing, and rtNEAT birth management (initially system-driven per ADR 0001).
 
-3. **World & biomes** (domain, TDD)
-   - Seeded **Perlin noise** module (deterministic, smooth).
-   - `BiomeType` (grassland/forest/jungle/desert/mountains/water) with config
-     (regrow rate, max food, passability).
-   - Tile grid (128×128) generated from **elevation + moisture** noise via a
-     Whittaker-style lookup. Scalar `food` per land tile; regrowth tick.
-   - Water tiles for hydration (impassable for now).
+### Milestone D — Ecosystem, Analytics & Tooling ✅
+- Movement energy cost and passive trait maintenance.
+- Live canvas charts panel (`src/render/chart.ts`, `src/render/chartRenderer.ts`).
+- Agent & neural network inspector (`src/render/inspector.ts`, `src/render/inspectorRenderer.ts`).
+- Champion genome JSON export / import (`src/domain/genomeIo.ts`).
+- Initial evolved predation via `OUT_ATTACK` (ADR 0002).
+- Day/night cycle and seasonal fertility (`src/domain/environment.ts`).
 
-4. **Agent & needs** (domain, TDD)
-   - Agent state: position, energy, hydration, health, age, cooldown.
-   - Need drain per tick; eat replenishes energy, drink replenishes hydration;
-     starvation/dehydration damage health; death at health 0 or max age.
-
-5. **Body genome + fixed-topology brain** (domain, TDD)
-   - Body traits: maxSpeed, sightRadius, metabolism, size (named constants for ranges).
-   - **`Perception` interface** producing a fixed-length `number[]` input vector.
-     Default impl = **nearest-k + own needs** (dir+distance to nearest food/water/agent,
-     plus normalized energy/hydration/health/age). Rays or scent-field are later swaps.
-   - Fixed-topology feed-forward net (weights = genome) consumes the perception vector
-     → actions (move dir, eat, drink, seek-mate). `Brain` interface so B/C can swap it.
-
-6. **Reproduction & evolution** (domain, TDD)
-   - Mating criteria (adult, sated, off cooldown). Offspring = crossover of parents'
-     weights + body traits, plus mutation. Continuous (happens live on mating).
-
-7. **Simulation orchestration** (app, TDD)
-   - `Simulation.tick()` advances world + all agents deterministically.
-   - Fixed-timestep stepper; run state (paused, speed) as testable app state.
-
-8. **Stats** (domain/app, TDD)
-   - Time-series collector: population, births, deaths, avg energy/hydration, avg traits.
-
-9. **Rendering & wiring** (render/app)
-   - `Renderer` interface + `Canvas2DRenderer` (tiles, plants, water, agents).
-   - `main.ts`: build world, mount canvas + controls (pause/speed/seed), start loop.
-   - Minimal stats readout in the DOM (charts deferred to later milestone).
-
-## Out of Scope (this milestone)
-
-- NEAT / rtNEAT / speciation (Milestone B/C).
-- Predators, extra biomes, movement cost, day/night (Milestone D).
-- Fancy charts panel, agent inspector, save/load (later).
-
-## Notes / Decisions
-
-- Continuous reproduction from the start (matches PROJECT.md), but with a fixed-topology
-  brain to keep Milestone A small; the `Brain` interface makes B a swap, not a rewrite.
-- Perception is behind a `Perception` interface; Milestone A ships **nearest-k + own needs**.
-  Alternatives (vision rays, scent/gradient field) can be swapped later without touching the brain.
+### Milestone E — Predator–Prey Co-Evolution, Richer NEAT, Anti-Cheat & Headless Mode ✅
+- **Terrain & Performance:** seamless periodic tileable Perlin noise with z-score contrast normalization, permanent patchy fertile groves vs. sparse clearings, spatial grid queries, compiled typed-array `NeatNetwork`, and `ImageData` tile blitting.
+- **Biological Reproduction & Ecology (ADR 0003):** restored agent-driven spatial mating (`OUT_MATE`) with assortative diet compatibility and reserved predator carrying-capacity headroom, backed by extinction-floor rescue and inverted-pyramid protection.
+- **Diet Specialization & 27-Input Perception:** 5th body gene (`carnivory`) separating Herbivores, Omnivores, and Obligate Carnivores (with distinct shapes & ecological trade-offs); expanded perception to 27 inputs (`agRelSz`, `agDiet`, `preyX/Y/D`, `predX/Y/D`, extended mate scent).
+- **Richer NEAT & Anti-Bloat:** evolvable hidden activations (`tanh`, `sigmoid`, `relu`, `sin`, `abs`, `linear`), 1-tick recurrent working-memory connections, synaptic/node pruning (`removeConnection`, `removeNode`, lossless `pruneDeadStructure`), O(1) brain metabolic maintenance, and sparse `[5, 3]` + full sensory skip initial topology.
+- **Anti-Lawnmower Physics:** grazing/drinking stance pausing movement on real bites/drinks, whiffed eat/drink energy cost & `0.3×` slowdown (closing the trace-regrowth-dust loophole), ineligible mate-call cost, and super-linear speed/size movement cost.
+- **UX & Headless Training:** logarithmic slow-motion speed slider (`0.05×`–`64×`) + single-tick step; lossless deterministic `SimulationSnapshot` + dedicated Web Worker timed training (`src/app/headlessTrainer.ts`, `src/worker/trainWorker.ts`) with bounded auto-compacting history and live progress overlay.

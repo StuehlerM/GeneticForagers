@@ -1,65 +1,43 @@
 # HANDOVER
 
-## Current state
+## Current State
 
-**Milestone A (Playable Core Loop) is COMPLETE.** See `PROJECT.md` (full vision) and
-`PLAN.md` (Milestone A steps, all done).
+**Milestones A–E are COMPLETE.** See [PROJECT.md](PROJECT.md) for the full design,
+[PLAN.md](PLAN.md) for the milestone history, and [docs/adr/](docs/adr/) for architecture
+decisions (`0001`–`0003`).
 
-- 97 unit tests passing (Vitest), `tsc --noEmit` clean, `vite build` clean (~15 kB bundle).
-- Smoke-tested full scale: 128×128 world, 150 agents, ~3.2 ms/tick.
+- **Tests:** 31 test files, 226 Vitest tests passing (`npm test`).
+- **Build:** `npm run build` (`tsc --noEmit && vite build`) clean — bundles main app (`~68 kB` / `~23 kB` gzip) and dedicated training worker (`~44 kB`).
+- **Branch:** `main`, clean and synced with `origin/main` (`https://github.com/StuehlerM/GeneticForagers.git`).
 
 ## Architecture (as built)
 
 - `src/domain/` — pure, DOM-free, fully unit-tested:
-  - `rng.ts` seeded RNG · `noise.ts` seeded Perlin · `biome.ts` 6 biomes + Whittaker
-    classifier · `world.ts` tile grid gen + food regrow/consume.
-  - `agent.ts` needs/metabolism/eat/drink/death · `body.ts` trait genome ·
-    `perception.ts` nearest-k input vector (interface point) · `brain.ts` hand-rolled
-    fixed-topology feed-forward net (`Brain` interface) · `genome.ts` crossover+mutation.
-  - `forager.ts` agent+genome+traits+brain bundle · `simulation.ts` deterministic
-    tick loop (perceive→move/eat/drink→metabolize→mate→cull) · `stats.ts` time series.
-- `src/app/` — `runState.ts` (pause/speed, tested) · `fixedStepper.ts` (fixed-timestep, tested).
-- `src/render/` — `colors.ts` (tested) · `renderer.ts` interface · `canvasRenderer.ts` (Canvas2D).
-- `src/main.ts` — wiring: world + canvas + controls (pause/speed/seed/regenerate) + stats readout.
+  - `rng.ts` snapshotable mulberry32 PRNG · `noise.ts` periodic tileable Perlin noise · `torus.ts` wrap helpers.
+  - `biome.ts` 6 biomes + Whittaker classifier · `world.ts` 128×128 tileable world + patchy fertile groves/clearings + sprouting regrowth · `environment.ts` day/night + seasons.
+  - `agent.ts` needs/metabolism/eat/drink/attack/death · `body.ts` 5-gene body traits + diet guilds (`herbivore`/`omnivore`/`carnivore`) + plant/bite/meat trade-offs · `perception.ts` 27-input predator–prey & mate perception.
+  - `brain.ts` `Brain` interface + `DEFAULT_TOPOLOGY` (`27 → [5, 3] → 6`, `layerDensity: 0.35`, `skipDensity: 1`) · `genome.ts` body + NEAT reproduction · `genomeIo.ts` backwards-compatible champion JSON export/import.
+  - `neat/` — `innovation.ts` (snapshotable), `neatGenome.ts` (6 activations, recurrent flag, seeded sparse/residual builder), `neatNetwork.ts` (compiled typed-array evaluator with 1-tick recurrent `prevValues`), `neatMutation.ts`, `neatStructure.ts` (`addNode`, `addConnection`, `addRecurrentConnection`, `toggleConnection`, `mutateActivation`, `removeConnection`, `removeNode`, `pruneDeadStructure`), `neatCrossover.ts` (cycle-safe), `neatDistance.ts` (activation-aware), `neatReproduce.ts`, `speciation.ts` (snapshotable).
+  - `forager.ts` individual bundle with cached `hiddenNodeCount`/`enabledConnectionCount` · `fitness.ts` fitness + selection helpers · `simulation.ts` deterministic tick loop, spatial grid, grazing/whiff mechanics, biological mating + extinction-floor rescue, and lossless `toSnapshot()`/`fromSnapshot()` · `stats.ts` guild, foraging, reproduction, and architecture time series.
+- `src/app/` — `runState.ts` (pause, logarithmic `0.05×`–`64×` speed), `fixedStepper.ts` (15 ticks/s base), `headlessTrainer.ts` (`HeadlessSession` with bounded auto-compacting history + `formatDuration`).
+- `src/worker/` — `trainWorker.ts` (dedicated Vite ES-module Web Worker executing 120 ms tick bursts and streaming progress + final `SimulationSnapshot`).
+- `src/render/` — `renderer.ts` interface, `colors.ts`, `canvasRenderer.ts` (`ImageData` tiles + guild-shaped agents + halos), `chart.ts` / `chartRenderer.ts` (3 live charts), `inspector.ts` / `inspectorRenderer.ts` (layered graph with activation colors and curved recurrent arcs).
+- `src/main.ts` — DOM controls, live loop, Follow Champion, click-to-inspect, export/import, and Web Worker headless training overlay.
 
-## How to run
+## How to Run
 
-Environment: **WSL, but Node is the Windows install (`node.exe`)**. Direct `npm`/`node`
-calls hit EISDIR on stdio. Run npm via cmd.exe with redirected stdio:
-
+```bash
+npm install
+npm run dev        # Vite dev server at http://localhost:5173
+npm test           # Run all 226 Vitest tests
+npm run test:watch # Watch mode
+npm run typecheck  # Strict TypeScript check
+npm run build      # Typecheck + production bundle
 ```
-cmd.exe /c "npm run dev   < NUL 1> out.txt 2> err.txt"   # dev server
-cmd.exe /c "npm test      < NUL 1> out.txt 2> err.txt"   # vitest
-cmd.exe /c "npm run typecheck < NUL 1> out.txt 2> err.txt"
-cmd.exe /c "npm run build < NUL 1> out.txt 2> err.txt"
-```
 
-`out.txt`/`err.txt` are gitignored scratch files. `/tmp` is invisible to Windows node —
-keep scratch scripts inside the repo.
+## Key Design Decisions
 
-## Key design decisions
-
-- No ML libs (no TensorFlow): nets are evolved, not trained, so we only need a forward
-  pass — a few lines of TS. NEAT (next) also wants a hand-rolled graph evaluator.
-- `Brain` and perception are interfaces so Milestones B/C swap the brain without touching
-  the sim. `topology.inputs === PERCEPTION_SIZE` is asserted by a test.
-- Continuous (real-time) reproduction from the start; health regenerates only when both
-  energy and hydration are ≥80%.
-
-## Next phase — Milestone B (NEAT brains)
-
-Replace `FeedForwardBrain` with a NEAT genome → network expression:
-- Node/connection genes with historical markings (innovation numbers).
-- Structural + weight mutations; crossover aligning innovations.
-- Express genome into a graph evaluator implementing the existing `Brain` interface.
-- Keep everything deterministic + unit-tested; the sim loop should be untouched.
-Then Milestone C = rtNEAT speciation; Milestone D = predators/charts/inspector/save-load.
-
-## Git status
-
-- Branch `master`, prior commit "Initial commit" by StuehlerM.
-- **Uncommitted**: all new source/config, `PROJECT.md`, `PLAN.md`, `HANDOVER.md`.
-  (`LICENSE` shows a line-ending-only diff — leave unstaged.)
-- Local git identity is unset; reuse `StuehlerM <23291111+StuehlerM@users.noreply.github.com>`
-  or the user's preferred identity before committing.
-- Nothing committed yet this session — awaiting the user's go-ahead to commit.
+- **No ML dependencies:** hand-rolled typed-array NEAT evaluator runs ~600–800+ ticks/sec in Node and Chrome Web Workers (~2.2–2.6M ticks/hour).
+- **Hybrid reproduction (ADR 0003):** biological spatial mating (`OUT_MATE`) with assortative diet matching and reserved predator headroom handles normal population growth; extinction-floor rtNEAT rescue (with guild floors and an inverted-pyramid guard) prevents early collapse.
+- **Anti-exploit & anti-bloat (ADR 0003):** real bites/drinks pause movement, whiffs slow movement (`0.3×`) and burn energy, permanent fertile groves vs. sparse clearings reward food steering, and NEAT pruning + O(1) brain metabolic cost keep evolved networks lean (0%–14% unused hidden nodes vs. 67% prior).
+- **Strict layer boundary:** `src/domain/` must never import from `app/`, `worker/`, `render/`, or the DOM.
