@@ -17,10 +17,12 @@ export interface Topology {
   readonly inputs: number;
   readonly outputs: number;
   /**
-   * Optional starting hidden layer widths (e.g. `[8, 4]` seeds two hidden
-   * layers of 8 and 4 interneurons). NEAT still complexifies on top of this.
+   * Optional starting hidden layer widths (e.g. `[6, 4]` seeds two hidden
+   * layers of 6 and 4 interneurons). NEAT still complexifies and prunes on top.
    */
   readonly hiddenLayers?: readonly number[];
+  /** Optional connectivity density for input -> first hidden layer (0..1, default 1). */
+  readonly layerDensity?: number;
   /** Optional residual skip connections from inputs directly to outputs (0..1 density). */
   readonly skipDensity?: number;
 }
@@ -33,8 +35,9 @@ export function initialHiddenCount(topology: Topology): number {
 export const DEFAULT_TOPOLOGY: Topology = {
   inputs: PERCEPTION_SIZE,
   outputs: OUTPUT_SIZE,
-  hiddenLayers: [7, 4],
-  skipDensity: 0.4,
+  hiddenLayers: [5, 3],
+  layerDensity: 0.35,
+  skipDensity: 1,
 };
 
 /** A brain turns a perception vector into action outputs. */

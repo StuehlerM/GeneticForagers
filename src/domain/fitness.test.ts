@@ -23,6 +23,8 @@ function forager(age: number, foodEaten: number, offspring: number): Forager {
     genome: { body: [], brain: { inputs: 0, outputs: 0, nodes: [], connections: [] } },
     traits: { maxSpeed: 1, sightRadius: 1, metabolism: 1, size: 1, carnivory: 0 },
     brain: { decide: () => [] },
+    hiddenNodeCount: 0,
+    enabledConnectionCount: 0,
     moveAccumulator: 0,
     mateCooldown: 0,
     foodEaten,

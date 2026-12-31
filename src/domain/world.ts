@@ -3,8 +3,13 @@ import { createPeriodicPerlinNoise2D, type Noise2D } from "./noise";
 
 export interface Tile {
   biome: BiomeType;
-  /** Current plant food scalar, in [0, biome.maxFood]. */
+  /** Current plant food scalar, in [0, biome.maxFood * (fertility ?? 1)]. */
   food: number;
+  /**
+   * Local soil fertility in `(0, 1]` (defaults to `1`). Creates permanent
+   * lush groves separated by sparse clearings so food steering stays rewarding.
+   */
+  fertility?: number;
 }
 
 export interface WorldOptions {
@@ -22,8 +27,15 @@ const DEFAULT_OCTAVES = 4;
 const FBM_PERSISTENCE = 0.5;
 const FBM_LACUNARITY = 2;
 const MOISTURE_SEED_OFFSET = 0x9e3779b9;
+const PATCH_SEED_OFFSET = 0x517cc1b7;
 const OCTAVE_SEED_STEP = 0x85ebca6b;
 const CONTRAST_GAIN = 0.8;
+/** Bare grazed tiles (`food < 1`) sprout slower than established plant patches. */
+const BARE_SPROUT_MULTIPLIER = 0.5;
+/** Patchiness cutoff creating distinct lush groves (~62% of land) vs open clearings (~38%). */
+const PATCH_THRESHOLD = 0.38;
+/** Minimal scrub fertility on open clearings (stays below perceivable food threshold). */
+const CLEARING_FERTILITY = 0.02;
 
 /**
  * The tile grid the simulation runs on. Holds biome + food per tile and offers
@@ -70,8 +82,9 @@ export class World {
   }
 
   /**
-   * Advances plant growth on every tile by one tick, capped per biome. The
-   * optional `multiplier` scales growth (e.g. seasonal fertility).
+   * Advances plant growth on every tile by one tick, capped by biome and local
+   * soil fertility. Bare grazed tiles (`food < 1`) sprout more slowly than
+   * established patches so herds carve genuine depleted corridors.
    */
   regrow(multiplier = 1): void {
     for (const tile of this.tiles) {
@@ -79,7 +92,16 @@ export class World {
       if (config.regrowPerTick <= 0) {
         continue;
       }
-      tile.food = Math.min(config.maxFood, tile.food + config.regrowPerTick * multiplier);
+      const fertility = tile.fertility ?? 1;
+      const cap = config.maxFood * fertility;
+      if (tile.food >= cap) {
+        continue;
+      }
+      const sprout = tile.food < 1 ? BARE_SPROUT_MULTIPLIER : 1;
+      tile.food = Math.min(
+        cap,
+        tile.food + config.regrowPerTick * fertility * sprout * multiplier,
+      );
     }
   }
 
@@ -122,10 +144,29 @@ export function generateWorld(options: WorldOptions): World {
     octaves,
   );
 
+  const patchField = generatePeriodicFbmField(
+    (seed ^ PATCH_SEED_OFFSET) >>> 0,
+    width,
+    height,
+    Math.max(4, basePeriodX * 3),
+    Math.max(4, basePeriodY * 3),
+    2,
+  );
+
   const tiles: Tile[] = new Array(width * height);
   for (let i = 0; i < width * height; i++) {
     const biome = classifyBiome(elevationField[i] as number, moistureField[i] as number);
-    tiles[i] = { biome, food: getBiomeConfig(biome).maxFood };
+    const maxFood = getBiomeConfig(biome).maxFood;
+    if (maxFood <= 0) {
+      tiles[i] = { biome, food: 0 };
+      continue;
+    }
+    const p = patchField[i] as number;
+    const fertility =
+      p <= PATCH_THRESHOLD
+        ? CLEARING_FERTILITY
+        : 0.55 + 0.45 * ((p - PATCH_THRESHOLD) / (1 - PATCH_THRESHOLD));
+    tiles[i] = { biome, food: maxFood * fertility, fertility };
   }
 
   return new World(width, height, tiles);

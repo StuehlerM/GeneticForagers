@@ -163,6 +163,193 @@ export function mutateActivation(rng: Rng, genome: NeatGenome): NeatGenome {
   return copy;
 }
 
+/**
+ * Structural synaptic-pruning mutation: removes dead disabled connections first
+ * (75% priority when disabled genes exist, preventing unbounded dead-gene bloat),
+ * or prunes an enabled connection biased toward smaller `|weight|` (biological
+ * use-it-or-lose-it synaptic pruning) while keeping at least one enabled edge.
+ */
+export function removeConnection(rng: Rng, genome: NeatGenome): NeatGenome {
+  const copy = cloneGenome(genome);
+  if (copy.connections.length === 0) {
+    return copy;
+  }
+  const disabledIndices: number[] = [];
+  const enabledIndices: number[] = [];
+  for (let i = 0; i < copy.connections.length; i++) {
+    if (copy.connections[i]!.enabled) {
+      enabledIndices.push(i);
+    } else {
+      disabledIndices.push(i);
+    }
+  }
+
+  let removeIdx = -1;
+  if (disabledIndices.length > 0 && (enabledIndices.length <= 1 || rng.next() < 0.75)) {
+    removeIdx = rng.pick(disabledIndices);
+  } else if (enabledIndices.length > 1) {
+    // 2-candidate tournament: bias pruning toward weaker, near-zero synapses.
+    const a = rng.pick(enabledIndices);
+    const b = rng.pick(enabledIndices);
+    removeIdx =
+      Math.abs(copy.connections[a]!.weight) <= Math.abs(copy.connections[b]!.weight) ? a : b;
+  }
+  if (removeIdx >= 0) {
+    copy.connections.splice(removeIdx, 1);
+  }
+  return copy;
+}
+
+/**
+ * Structural neuron-pruning mutation: removes a hidden node (biased toward
+ * nodes with the weakest total enabled outgoing weight so vestigial neurons
+ * are shed before load-bearing interneurons) together with its incident edges.
+ * If the removed node had a disabled direct bypass edge between its sole
+ * feed-forward predecessor and successor, re-enables that bypass safely.
+ */
+export function removeNode(rng: Rng, genome: NeatGenome): NeatGenome {
+  const copy = cloneGenome(genome);
+  const hidden = copy.nodes.filter((n) => n.type === "hidden");
+  if (hidden.length === 0) {
+    return copy;
+  }
+
+  const outStrength = new Map<number, number>();
+  for (const h of hidden) {
+    outStrength.set(h.id, 0);
+  }
+  for (const c of copy.connections) {
+    if (c.enabled && outStrength.has(c.from)) {
+      outStrength.set(c.from, (outStrength.get(c.from) ?? 0) + Math.abs(c.weight));
+    }
+  }
+
+  // Prefer zero-output dead nodes immediately; otherwise 2-way tournament on weakest output.
+  const dead = hidden.filter((h) => (outStrength.get(h.id) ?? 0) === 0);
+  let victim: NodeGene;
+  if (dead.length > 0) {
+    victim = rng.pick(dead);
+  } else {
+    const a = rng.pick(hidden);
+    const b = rng.pick(hidden);
+    victim = (outStrength.get(a.id) ?? 0) <= (outStrength.get(b.id) ?? 0) ? a : b;
+  }
+
+  // If victim was a 1-in / 1-out relay from an earlier split, restore its disabled bypass if acyclic.
+  const ffIn = copy.connections.filter((c) => c.enabled && !c.recurrent && c.to === victim.id);
+  const ffOut = copy.connections.filter((c) => c.enabled && !c.recurrent && c.from === victim.id);
+  if (ffIn.length === 1 && ffOut.length === 1) {
+    const bypass = copy.connections.find(
+      (c) => !c.enabled && !c.recurrent && c.from === ffIn[0]!.from && c.to === ffOut[0]!.to,
+    );
+    if (bypass && !createsEnabledFeedForwardCycle(copy, bypass.from, bypass.to)) {
+      bypass.enabled = true;
+    }
+  }
+
+  const remainingNodes = copy.nodes.filter((n) => n.id !== victim.id);
+  const remainingConns = copy.connections.filter(
+    (c) => c.from !== victim.id && c.to !== victim.id,
+  );
+  return {
+    inputs: copy.inputs,
+    outputs: copy.outputs,
+    nodes: remainingNodes,
+    connections: remainingConns,
+  };
+}
+
+/**
+ * Lossless dead-structure garbage collection: removes hidden nodes that can
+ * mathematically never affect any output (no enabled path to any output, or no
+ * enabled path from any input/bias/output/sigmoid source), along with edges
+ * attached to removed nodes. Preserves network outputs identically.
+ */
+export function pruneDeadStructure(genome: NeatGenome): NeatGenome {
+  const hiddenIds = new Set(
+    genome.nodes.filter((n) => n.type === "hidden").map((n) => n.id),
+  );
+  if (hiddenIds.size === 0) {
+    return cloneGenome(genome);
+  }
+
+  const forwardAdj = new Map<number, number[]>();
+  const reverseAdj = new Map<number, number[]>();
+  for (const c of genome.connections) {
+    if (!c.enabled) {
+      continue;
+    }
+    let f = forwardAdj.get(c.from);
+    if (!f) {
+      f = [];
+      forwardAdj.set(c.from, f);
+    }
+    f.push(c.to);
+
+    let r = reverseAdj.get(c.to);
+    if (!r) {
+      r = [];
+      reverseAdj.set(c.to, r);
+    }
+    r.push(c.from);
+  }
+
+  // Backward reachability: every node with an enabled path to at least one output.
+  const canReachOutput = new Set<number>();
+  const backStack: number[] = [];
+  for (const n of genome.nodes) {
+    if (n.type === "output") {
+      canReachOutput.add(n.id);
+      backStack.push(n.id);
+    }
+  }
+  while (backStack.length > 0) {
+    const cur = backStack.pop()!;
+    for (const prev of reverseAdj.get(cur) ?? []) {
+      if (!canReachOutput.has(prev)) {
+        canReachOutput.add(prev);
+        backStack.push(prev);
+      }
+    }
+  }
+
+  // Forward reachability: every node reachable from inputs, bias, outputs (efference),
+  // or non-zero-at-0 activations (`sigmoid(0) = 0.5`).
+  const hasSignal = new Set<number>();
+  const fwdStack: number[] = [];
+  for (const n of genome.nodes) {
+    if (n.type !== "hidden" || n.activation === "sigmoid") {
+      hasSignal.add(n.id);
+      fwdStack.push(n.id);
+    }
+  }
+  while (fwdStack.length > 0) {
+    const cur = fwdStack.pop()!;
+    for (const next of forwardAdj.get(cur) ?? []) {
+      if (!hasSignal.has(next)) {
+        hasSignal.add(next);
+        fwdStack.push(next);
+      }
+    }
+  }
+
+  const keepNode = new Set<number>();
+  for (const n of genome.nodes) {
+    if (n.type !== "hidden" || (canReachOutput.has(n.id) && hasSignal.has(n.id))) {
+      keepNode.add(n.id);
+    }
+  }
+
+  return {
+    inputs: genome.inputs,
+    outputs: genome.outputs,
+    nodes: genome.nodes.filter((n) => keepNode.has(n.id)).map((n) => ({ ...n })),
+    connections: genome.connections
+      .filter((c) => keepNode.has(c.from) && keepNode.has(c.to))
+      .map((c) => ({ ...c })),
+  };
+}
+
 function isOutputNode(genome: NeatGenome, id: number): boolean {
   return genome.nodes.some((n) => n.id === id && n.type === "output");
 }

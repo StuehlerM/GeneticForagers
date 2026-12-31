@@ -8,6 +8,9 @@ import {
   addNode,
   addRecurrentConnection,
   mutateActivation,
+  pruneDeadStructure,
+  removeConnection,
+  removeNode,
   toggleConnection,
 } from "./neatStructure";
 
@@ -112,5 +115,42 @@ describe("richer architectural mutations", () => {
     expect(mutated.nodes.filter((n) => n.type === "output").every((n) => n.activation === undefined)).toBe(
       true,
     );
+  });
+
+  it("removes disabled or weak enabled connections while keeping at least one enabled edge", () => {
+    const { rng, genome } = setup(13);
+    const withDisabled = toggleConnection(rng, genome);
+    const pruned = removeConnection(rng, withDisabled);
+    expect(pruned.connections.length).toBe(withDisabled.connections.length - 1);
+    expect(pruned.connections.some((c) => c.enabled)).toBe(true);
+    expect(expressNetwork(pruned).decide([0.2, -0.1, 0.4])).toHaveLength(OUTPUTS);
+  });
+
+  it("removes a hidden node along with its incident edges and restores a disabled bypass", () => {
+    const { rng, tracker, genome } = setup(17);
+    const split = addNode(rng, tracker, genome);
+    expect(split.nodes.filter((n) => n.type === "hidden")).toHaveLength(1);
+    const pruned = removeNode(rng, split);
+    expect(pruned.nodes.filter((n) => n.type === "hidden")).toHaveLength(0);
+    const nodeIds = new Set(pruned.nodes.map((n) => n.id));
+    expect(pruned.connections.every((c) => nodeIds.has(c.from) && nodeIds.has(c.to))).toBe(true);
+    // The original split connection was re-enabled as a bypass.
+    expect(pruned.connections.every((c) => c.enabled)).toBe(true);
+    expect(expressNetwork(pruned).decide([0.3, -0.4, 0.2])).toHaveLength(OUTPUTS);
+  });
+
+  it("losslessly garbage-collects dead hidden nodes that cannot reach any output", () => {
+    const { rng, tracker, genome } = setup(19);
+    const withHidden = addNode(rng, tracker, genome);
+    const hiddenId = withHidden.nodes.find((n) => n.type === "hidden")!.id;
+    // Sever the hidden node's outgoing connection so it can no longer reach any output.
+    for (const c of withHidden.connections) {
+      if (c.from === hiddenId) c.enabled = false;
+    }
+    const beforeOut = expressNetwork(withHidden).decide([0.4, -0.2, 0.7]);
+    const cleaned = pruneDeadStructure(withHidden);
+    const afterOut = expressNetwork(cleaned).decide([0.4, -0.2, 0.7]);
+    expect(cleaned.nodes.some((n) => n.id === hiddenId)).toBe(false);
+    expect(afterOut).toEqual(beforeOut);
   });
 });

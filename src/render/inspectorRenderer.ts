@@ -92,10 +92,10 @@ function describeOutputs(outputs: readonly number[]): string {
   }
   const tags: string[] = [];
   if (Math.abs(outputs[0]!) > 0.25 || Math.abs(outputs[1]!) > 0.25) tags.push("MV");
-  if (outputs[2]! > 0.35) tags.push("EAT");
-  if (outputs[3]! > 0.35) tags.push("DRK");
+  if (outputs[2]! > 0.2) tags.push("EAT");
+  if (outputs[3]! > 0.2) tags.push("DRK");
   if (outputs[4]! > 0.2) tags.push("BRD");
-  if (outputs[5]! > 0.35) tags.push("ATK");
+  if (outputs[5]! > 0.2) tags.push("ATK");
   return tags.length > 0 ? tags.join(" ") : "idle";
 }
 

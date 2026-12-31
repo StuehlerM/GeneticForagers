@@ -523,4 +523,81 @@ describe("Simulation.tick", () => {
       simA.foragers.map((f) => [f.agent.id, f.agent.x, f.agent.y, f.agent.energy]),
     );
   });
+
+  it("pauses movement when taking a real bite and penalizes whiffed eat/mate calls", () => {
+    const world = grasslandWorld(10, 10);
+    world.tileAt(6, 5).food = 0; // bare tile for the whiffer
+
+    const makeAgent = (id: number, x: number, y: number, outputs: number[]): Forager => {
+      const genome = createRandomGenome(createRng(1), newTracker(), DEFAULT_TOPOLOGY);
+      genome.body[4] = 0.05; // herbivore
+      const base = createForager({ id, x, y, genome, energy: 60, hydration: 80 });
+      base.agent.age = 10; // juvenile (ineligible to breed)
+      return {
+        ...base,
+        brain: fixedBrain(outputs),
+        traits: { ...base.traits, maxSpeed: 1, size: 1, sightRadius: 5, metabolism: 1, carnivory: 0.05 },
+      };
+    };
+
+    // Grazer stands on lush grass and presses moveX + eat: eats real food and pauses in place.
+    const grazer = makeAgent(1, 2, 5, [1, 0, 1, 0, 0, 0]);
+    // Whiffer stands on bare tile and presses eat + breed while juvenile.
+    const whiffer = makeAgent(2, 6, 5, [0, 0, 1, 0, 1, 0]);
+    // Calm baseline on identical stats presses nothing.
+    const calm = makeAgent(3, 8, 5, [0, 0, 0, 0, 0, 0]);
+
+    const sim = new Simulation({
+      world,
+      foragers: [grazer, whiffer, calm],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, minCarnivores: 0, actionEnergyCost: 0.5, mateCallEnergyCost: 0.2 },
+      startId: 4,
+    });
+
+    sim.tick();
+    expect(grazer.foodEaten).toBeGreaterThan(5);
+    expect(grazer.agent.x).toBe(2); // paused while eating real food (no sprint-grazing)
+    expect(whiffer.agent.energy).toBeLessThan(calm.agent.energy - 0.6); // paid eat whiff + mate call cost
+  });
+
+  it("charges higher passive maintenance for bloated brains than lean ones", () => {
+    const world = grasslandWorld(8, 8);
+    const leanGenome = createRandomGenome(createRng(1), newTracker(), {
+      inputs: DEFAULT_TOPOLOGY.inputs,
+      outputs: DEFAULT_TOPOLOGY.outputs,
+      hiddenLayers: [],
+    });
+    const bigGenome = createRandomGenome(createRng(1), newTracker(), {
+      inputs: DEFAULT_TOPOLOGY.inputs,
+      outputs: DEFAULT_TOPOLOGY.outputs,
+      hiddenLayers: [12, 8],
+      skipDensity: 1,
+    });
+    const makeSameBody = (id: number, x: number, genome: typeof leanGenome): Forager => {
+      const base = createForager({ id, x, y: 4, genome, energy: 80, hydration: 80 });
+      return {
+        ...base,
+        brain: fixedBrain([0, 0, 0, 0, 0, 0]),
+        traits: { maxSpeed: 1, size: 1, sightRadius: 5, metabolism: 1, carnivory: 0.2 },
+      };
+    };
+    const lean = makeSameBody(1, 2, leanGenome);
+    const big = makeSameBody(2, 6, bigGenome);
+
+    const sim = new Simulation({
+      world,
+      foragers: [lean, big],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, minCarnivores: 0 },
+      startId: 3,
+    });
+
+    for (let i = 0; i < 10; i++) sim.tick();
+    expect(big.agent.energy).toBeLessThan(lean.agent.energy);
+  });
 });

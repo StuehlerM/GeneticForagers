@@ -66,6 +66,12 @@ const TOURNAMENT_SIZE = 4;
 const INTERSPECIES_MATE_RATE = 0.1;
 const SIGHT_MAINTENANCE_PER_TILE = 0.002;
 const SIZE_MAINTENANCE_COST = 0.04;
+const SPEED_MAINTENANCE_PER_UNIT = 0.012;
+const BRAIN_HIDDEN_NODE_COST = 0.0015;
+const BRAIN_CONNECTION_COST = 0.00018;
+const WHIFF_SPEED_MULTIPLIER = 0.3;
+const MIN_MEANINGFUL_BITE = 1;
+const MIN_MEANINGFUL_DRINK = 2;
 const INITIAL_START_ENERGY = 80;
 const INITIAL_START_HYDRATION = 80;
 const ARMED_CARNIVORE_THRESHOLD = 0.5;
@@ -99,11 +105,13 @@ export interface SimulationConfig {
   readonly childStartEnergy: number;
   /** Starting hydration for naturally born offspring. */
   readonly childStartHydration: number;
-  /** Energy spent per tile moved, before body-size scaling. */
+  /** Energy spent per tile moved, before body-size and speed scaling. */
   readonly moveEnergyCost: number;
-  /** Small energy cost for attempting eat/drink (discourages blind spamming). */
+  /** Energy cost for whiffed eat/drink attempts (discourages blind spamming). */
   readonly actionEnergyCost: number;
-  /** Multiplier on passive sensory & body-mass maintenance costs. */
+  /** Energy cost for broadcasting a mating call (`OUT_MATE`) without breeding. */
+  readonly mateCallEnergyCost: number;
+  /** Multiplier on passive sensory, muscle, mass, and neural maintenance costs. */
   readonly traitMaintenanceScale: number;
   /** Attack damage at equal size (scaled by carnivory and size ratio). */
   readonly attackBaseDamage: number;
@@ -153,7 +161,7 @@ export interface SimulationConfig {
 }
 
 export const DEFAULT_CONFIG: SimulationConfig = {
-  actionThreshold: 0.35,
+  actionThreshold: 0.2,
   moveThreshold: 0.25,
   mateThreshold: 0.2,
   mateReceptiveThreshold: 0.0,
@@ -168,9 +176,10 @@ export const DEFAULT_CONFIG: SimulationConfig = {
   childStartEnergy: 55,
   childStartHydration: 60,
   moveEnergyCost: 0.05,
-  actionEnergyCost: 0.03,
+  actionEnergyCost: 0.25,
+  mateCallEnergyCost: 0.04,
   traitMaintenanceScale: 1,
-  attackBaseDamage: 20,
+  attackBaseDamage: 16,
   attackEnergyGain: 0.9,
   attackEnergyCost: 1.0,
   killEnergyBonus: 28,
@@ -178,7 +187,7 @@ export const DEFAULT_CONFIG: SimulationConfig = {
   minParentAge: 50,
   carryingCapacity: 320,
   minPopulation: 100,
-  minCarnivores: 20,
+  minCarnivores: 12,
   birthsPerTick: 2,
   foodFitnessWeight: 3,
   waterFitnessWeight: 2,
@@ -334,7 +343,11 @@ export class Simulation {
 
   /** Restores a full simulation losslessly from a snapshot (e.g. Web Worker transfer). */
   static fromSnapshot(snap: SimulationSnapshot): Simulation {
-    const tiles: Tile[] = snap.world.tiles.map((t) => ({ biome: t.biome, food: t.food }));
+    const tiles: Tile[] = snap.world.tiles.map((t) =>
+      t.fertility !== undefined
+        ? { biome: t.biome, food: t.food, fertility: t.fertility }
+        : { biome: t.biome, food: t.food },
+    );
     const world = new World(snap.world.width, snap.world.height, tiles);
     const foragers: Forager[] = snap.foragers.map((saved) => {
       const f = createForager({
@@ -389,7 +402,11 @@ export class Simulation {
       world: {
         width: this.world.width,
         height: this.world.height,
-        tiles: this.world.tiles.map((t) => ({ biome: t.biome, food: t.food })),
+        tiles: this.world.tiles.map((t) =>
+          t.fertility !== undefined
+            ? { biome: t.biome, food: t.food, fertility: t.fertility }
+            : { biome: t.biome, food: t.food },
+        ),
       },
       foragers: this.population.map((f) => ({
         agent: { ...f.agent },
@@ -545,6 +562,7 @@ export class Simulation {
     // Natural biological mating runs after every living agent has moved and
     // evaluated its brain outputs for this tick so both partners have fresh intent.
     this.naturalMateStep();
+    this.chargeUnrequitedMateCalls();
 
     this.rescueStep();
     this.cullDead();
@@ -597,24 +615,46 @@ export class Simulation {
     const outputs = forager.brain.decide(inputs);
     forager.lastOutputs = outputs;
 
-    this.move(forager, outputs[OUT_MOVE_X] ?? 0, outputs[OUT_MOVE_Y] ?? 0);
+    const wantsEat = (outputs[OUT_EAT] ?? 0) > this.config.actionThreshold;
+    const wantsDrink = (outputs[OUT_DRINK] ?? 0) > this.config.actionThreshold;
 
-    if ((outputs[OUT_EAT] ?? 0) > this.config.actionThreshold) {
+    let pausedToFeed = false;
+    let whiffedFeed = false;
+
+    if (wantsEat) {
       const eatRateMult = 0.5 + 0.5 * forager.traits.metabolism;
       const digestEff = plantEfficiency(forager.traits.carnivory);
       const eaten = eat(forager.agent, this.world, eatRateMult, digestEff);
       forager.foodEaten += eaten;
-      if (eaten === 0 && this.config.actionEnergyCost > 0) {
-        spendEnergy(forager.agent, this.config.actionEnergyCost);
+      if (eaten >= MIN_MEANINGFUL_BITE) {
+        pausedToFeed = true;
+      } else {
+        whiffedFeed = true;
+        if (this.config.actionEnergyCost > 0) {
+          spendEnergy(forager.agent, this.config.actionEnergyCost);
+        }
       }
     }
 
-    if ((outputs[OUT_DRINK] ?? 0) > this.config.actionThreshold) {
+    if (wantsDrink) {
       const drunk = drink(forager.agent, this.world);
       forager.waterDrunk += drunk;
-      if (drunk === 0 && this.config.actionEnergyCost > 0) {
-        spendEnergy(forager.agent, this.config.actionEnergyCost);
+      if (drunk >= MIN_MEANINGFUL_DRINK) {
+        pausedToFeed = true;
+      } else {
+        whiffedFeed = true;
+        if (this.config.actionEnergyCost > 0) {
+          spendEnergy(forager.agent, this.config.actionEnergyCost);
+        }
       }
+    }
+
+    // Biological grazing/drinking stance: taking a real bite or drink pauses
+    // locomotion for this tick (preventing sprint-grazing), while whiffed eat/
+    // drink on bare clearings or a full stomach drains energy and slows speed.
+    if (!pausedToFeed) {
+      const speedScale = whiffedFeed ? WHIFF_SPEED_MULTIPLIER : 1;
+      this.move(forager, outputs[OUT_MOVE_X] ?? 0, outputs[OUT_MOVE_Y] ?? 0, speedScale);
     }
 
     if ((outputs[OUT_ATTACK] ?? 0) > this.config.actionThreshold) {
@@ -622,15 +662,26 @@ export class Simulation {
     }
   }
 
-  /** Biological trade-off costs for large sight radius and body mass. */
+  /**
+   * Biological trade-off costs for large sight radius, body mass, fast-twitch
+   * speed musculature, and active neural tissue (parsimony pressure against
+   * neutral structural bloat).
+   */
   private applyTraitMaintenance(forager: Forager): void {
     if (this.config.traitMaintenanceScale <= 0) {
       return;
     }
     const sightExtra = Math.max(0, forager.traits.sightRadius - TRAIT_RANGES.sightRadius.min);
     const sizeExtra = Math.max(0, forager.traits.size - TRAIT_RANGES.size.min);
+    const speedExtra = Math.max(0, forager.traits.maxSpeed - TRAIT_RANGES.maxSpeed.min);
+    const brainCost =
+      forager.hiddenNodeCount * BRAIN_HIDDEN_NODE_COST +
+      forager.enabledConnectionCount * BRAIN_CONNECTION_COST;
     const cost =
-      (sightExtra * SIGHT_MAINTENANCE_PER_TILE + sizeExtra * SIZE_MAINTENANCE_COST) *
+      (sightExtra * SIGHT_MAINTENANCE_PER_TILE +
+        sizeExtra * SIZE_MAINTENANCE_COST +
+        speedExtra * SPEED_MAINTENANCE_PER_UNIT +
+        brainCost) *
       this.config.traitMaintenanceScale;
     if (cost > 0) {
       spendEnergy(forager.agent, cost);
@@ -733,6 +784,27 @@ export class Simulation {
         genome: child.genome.brain,
         fitness: this.fitnessOf(child),
       });
+    }
+  }
+
+  /**
+   * Charges energy when an ineligible agent (juvenile, hungry, thirsty, or on
+   * cooldown) spams `OUT_MATE`, discouraging permanent always-on mating calls
+   * while allowing fertile adults (`isMateReady`) to call for mates freely.
+   */
+  private chargeUnrequitedMateCalls(): void {
+    if (this.config.mateCallEnergyCost <= 0) {
+      return;
+    }
+    for (const forager of this.population) {
+      if (
+        !isDead(forager.agent) &&
+        !forager.bredThisTick &&
+        !this.isMateReady(forager) &&
+        (forager.lastOutputs[OUT_MATE] ?? 0) > this.config.mateThreshold
+      ) {
+        spendEnergy(forager.agent, this.config.mateCallEnergyCost);
+      }
     }
   }
 
@@ -867,8 +939,13 @@ export class Simulation {
     return best;
   }
 
-  private move(forager: Forager, moveX: number, moveY: number): void {
-    forager.moveAccumulator += forager.traits.maxSpeed;
+  private move(
+    forager: Forager,
+    moveX: number,
+    moveY: number,
+    speedScale = 1,
+  ): void {
+    forager.moveAccumulator += forager.traits.maxSpeed * speedScale;
     let steps = Math.floor(forager.moveAccumulator);
     forager.moveAccumulator -= steps;
 
@@ -876,7 +953,10 @@ export class Simulation {
     if (dx === 0 && dy === 0) {
       return;
     }
-    const stepCost = this.config.moveEnergyCost * forager.traits.size;
+    const stepCost =
+      this.config.moveEnergyCost *
+      forager.traits.size *
+      (0.5 + 0.5 * forager.traits.maxSpeed);
     while (steps-- > 0) {
       const { x: nx, y: ny } = this.world.wrap(forager.agent.x + dx, forager.agent.y + dy);
       if (!this.world.isPassable(nx, ny)) {
@@ -907,7 +987,25 @@ export class Simulation {
     );
 
     if (totalSlots > 0) {
-      const eligible = living.filter((f) => f.agent.age >= this.config.minParentAge);
+      let eligible = living.filter((f) => f.agent.age >= this.config.minParentAge);
+      // Avoid reinforcing an inverted trophic pyramid during rescue: if predators
+      // already outnumber herbivores, restore the grazing base first.
+      if (this.config.minCarnivores > 0 && eligible.length > 0) {
+        const carnCount = living.filter(
+          (f) => f.traits.carnivory > CARNIVORE_MIN_CARNIVORY,
+        ).length;
+        const herbCount = living.filter(
+          (f) => f.traits.carnivory < HERBIVORE_MAX_CARNIVORY,
+        ).length;
+        if (carnCount > herbCount) {
+          const nonCarn = eligible.filter(
+            (f) => f.traits.carnivory <= CARNIVORE_MIN_CARNIVORY,
+          );
+          if (nonCarn.length > 0) {
+            eligible = nonCarn;
+          }
+        }
+      }
       if (eligible.length > 0) {
         this.spawnRescueBatch(eligible, totalSlots);
       }
@@ -957,7 +1055,7 @@ export class Simulation {
       }
     }
 
-    if (livingCarnivores.length >= carnivoreFloor || livingHerbivores.length < 55) {
+    if (livingCarnivores.length >= carnivoreFloor || livingHerbivores.length < 65) {
       return;
     }
 

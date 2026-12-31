@@ -13,6 +13,10 @@ export interface Forager {
   readonly genome: Genome;
   readonly traits: BodyTraits;
   readonly brain: Brain;
+  /** Cached active hidden neuron count (O(1) brain metabolic maintenance). */
+  readonly hiddenNodeCount: number;
+  /** Cached active enabled synapse count (O(1) brain metabolic maintenance). */
+  readonly enabledConnectionCount: number;
   /** Accumulates fractional movement so `maxSpeed` yields whole tile steps. */
   moveAccumulator: number;
   /** Ticks remaining before this forager can biologically breed again. */
@@ -52,6 +56,14 @@ export interface ForagerInit {
 export function createForager(init: ForagerInit): Forager {
   const traits = expressBody(init.genome.body);
   const brain = expressNetwork(init.genome.brain);
+  const hiddenNodeCount = init.genome.brain.nodes.reduce(
+    (sum, n) => sum + (n.type === "hidden" ? 1 : 0),
+    0,
+  );
+  const enabledConnectionCount = init.genome.brain.connections.reduce(
+    (sum, c) => sum + (c.enabled ? 1 : 0),
+    0,
+  );
   const agent = createAgent({
     id: init.id,
     x: init.x,
@@ -65,6 +77,8 @@ export function createForager(init: ForagerInit): Forager {
     genome: init.genome,
     traits,
     brain,
+    hiddenNodeCount,
+    enabledConnectionCount,
     moveAccumulator: 0,
     mateCooldown: 0,
     foodEaten: 0,

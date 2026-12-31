@@ -7,7 +7,7 @@ export const MAX_AGE = 3000;
 export const EAT_RATE = 10;
 
 const BASE_ENERGY_DRAIN = 0.3;
-const BASE_HYDRATION_DRAIN = 0.2;
+const BASE_HYDRATION_DRAIN = 0.22;
 const STARVATION_HEALTH_DRAIN = 1;
 const HEALTH_REGEN = 0.25;
 const SATISFACTION_THRESHOLD = 0.8;

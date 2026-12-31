@@ -104,6 +104,7 @@ export function createSeededGenome(
   outputs: number,
   hiddenLayers: readonly number[] | number,
   skipDensity = 0,
+  layerDensity = 1,
 ): NeatGenome {
   const widths = (
     typeof hiddenLayers === "number" ? (hiddenLayers > 0 ? [hiddenLayers] : []) : hiddenLayers
@@ -147,15 +148,42 @@ export function createSeededGenome(
   };
 
   // Wire sequential layers: inputs -> h[0] -> h[1] -> ... -> outputs (with bias at each layer).
+  // When `layerDensity < 1`, the wide input -> h[0] projection uses a deterministic
+  // receptive-field mask so every gen-0 sibling shares innovations while avoiding
+  // hundreds of redundant initial wires, and every input reaches at least one h[0] node.
+  const clampedLayerDensity = Math.min(1, Math.max(0, layerDensity));
   let prevLayer = inputIds;
-  for (const layerIds of layers) {
-    const fanIn = prevLayer.length + 1;
-    const range = Math.min(INITIAL_WEIGHT_RANGE, 1.5 / Math.sqrt(fanIn));
-    for (const to of layerIds) {
-      for (const from of prevLayer) {
-        addEdge(from, to, range);
+  for (let layerIdx = 0; layerIdx < layers.length; layerIdx++) {
+    const layerIds = layers[layerIdx]!;
+    const useSparse = layerIdx === 0 && clampedLayerDensity < 1;
+    const expectedFanIn = useSparse
+      ? Math.max(2, Math.round(prevLayer.length * clampedLayerDensity)) + 1
+      : prevLayer.length + 1;
+    const range = Math.min(INITIAL_WEIGHT_RANGE, 1.5 / Math.sqrt(expectedFanIn));
+    if (useSparse) {
+      for (let i = 0; i < prevLayer.length; i++) {
+        const from = prevLayer[i]!;
+        let wired = false;
+        for (let h = 0; h < layerIds.length; h++) {
+          if (skipSlotSelected(i + 17, h + 31, clampedLayerDensity)) {
+            addEdge(from, layerIds[h]!, range);
+            wired = true;
+          }
+        }
+        if (!wired) {
+          addEdge(from, layerIds[i % layerIds.length]!, range);
+        }
       }
-      addEdge(biasId, to, range);
+      for (const to of layerIds) {
+        addEdge(biasId, to, range);
+      }
+    } else {
+      for (const to of layerIds) {
+        for (const from of prevLayer) {
+          addEdge(from, to, range);
+        }
+        addEdge(biasId, to, range);
+      }
     }
     prevLayer = layerIds;
   }

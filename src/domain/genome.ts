@@ -33,6 +33,7 @@ export function createRandomGenome(
       topology.outputs,
       topology.hiddenLayers ?? [],
       topology.skipDensity ?? 0,
+      topology.layerDensity ?? 1,
     ),
   };
 }

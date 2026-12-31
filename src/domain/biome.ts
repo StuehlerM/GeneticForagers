@@ -27,14 +27,14 @@ const FOOD_GRASSLAND = 15;
 const FOOD_FOREST = 25;
 const FOOD_JUNGLE = 40;
 
-// Regrowth per tick: kept below minimum agent passive energy drain so no agent
-// can survive indefinitely by camping motionless on a single tile.
+// Regrowth per tick inside fertile groves (open clearings scale down by
+// CLEARING_FERTILITY, so lush groves sustain 250-320 agents while clearings stay bare).
 const REGROW_NONE = 0;
-const REGROW_MOUNTAINS = 0.005;
-const REGROW_DESERT = 0.01;
-const REGROW_GRASSLAND = 0.04;
-const REGROW_FOREST = 0.06;
-const REGROW_JUNGLE = 0.1;
+const REGROW_MOUNTAINS = 0.008;
+const REGROW_DESERT = 0.015;
+const REGROW_GRASSLAND = 0.06;
+const REGROW_FOREST = 0.095;
+const REGROW_JUNGLE = 0.15;
 
 const CONFIG: Readonly<Record<BiomeType, BiomeConfig>> = {
   water: { passable: false, maxFood: FOOD_NONE, regrowPerTick: REGROW_NONE },

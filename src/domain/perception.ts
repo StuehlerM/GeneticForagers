@@ -268,6 +268,7 @@ function scanNearestFoodAndWater(
   const maxDy = Math.min(radius, Math.floor(height / 2));
 
   let bestFoodSq = Number.POSITIVE_INFINITY;
+  let bestFoodAmount = -1;
   let bestFoodDx = 0;
   let bestFoodDy = 0;
 
@@ -284,13 +285,17 @@ function scanNearestFoodAndWater(
       if (distSq > rSq) {
         continue;
       }
-      if (distSq >= bestFoodSq && distSq >= bestWaterSq) {
+      if (distSq > bestFoodSq && distSq >= bestWaterSq) {
         continue;
       }
       const wx = (((x + dx) % width) + width) % width;
       const tile = tiles[rowOffset + wx]!;
-      if (distSq < bestFoodSq && tile.food >= MIN_PERCEIVABLE_FOOD) {
+      if (
+        tile.food >= MIN_PERCEIVABLE_FOOD &&
+        (distSq < bestFoodSq || (distSq === bestFoodSq && tile.food > bestFoodAmount))
+      ) {
         bestFoodSq = distSq;
+        bestFoodAmount = tile.food;
         bestFoodDx = dx;
         bestFoodDy = dy;
       }
