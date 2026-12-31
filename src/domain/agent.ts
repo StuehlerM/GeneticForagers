@@ -3,15 +3,15 @@ import type { World } from "./world";
 export const MAX_ENERGY = 100;
 export const MAX_HYDRATION = 100;
 export const MAX_HEALTH = 100;
-export const MAX_AGE = 5000;
+export const MAX_AGE = 3000;
+export const EAT_RATE = 10;
 
-const BASE_ENERGY_DRAIN = 0.2;
-const BASE_HYDRATION_DRAIN = 0.15;
+const BASE_ENERGY_DRAIN = 0.3;
+const BASE_HYDRATION_DRAIN = 0.2;
 const STARVATION_HEALTH_DRAIN = 1;
-const HEALTH_REGEN = 0.2;
+const HEALTH_REGEN = 0.25;
 const SATISFACTION_THRESHOLD = 0.8;
 const DEFAULT_METABOLISM = 1;
-const EAT_RATE = 10;
 const DRINK_RATE = 15;
 
 const NEIGHBOUR_OFFSETS: ReadonlyArray<readonly [number, number]> = [
@@ -89,7 +89,8 @@ export function attack(
   targetSize: number,
   params: AttackParams,
 ): number {
-  const damage = params.baseDamage * (attackerSize / targetSize);
+  const rawDamage = params.baseDamage * (attackerSize / targetSize);
+  const damage = Math.min(target.health, rawDamage);
   target.health = clampLow(target.health - damage);
   attacker.energy = Math.min(MAX_ENERGY, attacker.energy + damage * params.energyGain);
   spendEnergy(attacker, params.energyCost);
@@ -104,15 +105,25 @@ export function metabolize(agent: Agent): void {
   updateHealth(agent);
 }
 
-/** Eats food at the agent's tile, converting it to energy; returns amount eaten. */
-export function eat(agent: Agent, world: World): number {
+/**
+ * Eats food at the agent's tile, converting it to energy; returns energy gained.
+ * `digestEfficiency` models herbivore-vs-carnivore plant digestion trade-offs.
+ */
+export function eat(
+  agent: Agent,
+  world: World,
+  rateMultiplier = 1,
+  digestEfficiency = 1,
+): number {
   const room = MAX_ENERGY - agent.energy;
-  if (room <= 0) {
+  if (room <= 0 || digestEfficiency <= 0) {
     return 0;
   }
-  const eaten = world.consumeFood(agent.x, agent.y, Math.min(EAT_RATE, room));
-  agent.energy += eaten;
-  return eaten;
+  const maxBite = Math.min(EAT_RATE * rateMultiplier, room / digestEfficiency);
+  const consumed = world.consumeFood(agent.x, agent.y, maxBite);
+  const gained = Math.min(room, consumed * digestEfficiency);
+  agent.energy += gained;
+  return gained;
 }
 
 /** Drinks if the agent is on or next to water; returns hydration gained. */
@@ -131,7 +142,7 @@ function updateHealth(agent: Agent): void {
     return;
   }
   if (isSatisfied(agent)) {
-    agent.health = Math.min(MAX_HEALTH, agent.health + HEALTH_REGEN);
+    agent.health = Math.min(MAX_HEALTH, agent.health + HEALTH_REGEN * agent.metabolism);
   }
 }
 
@@ -142,7 +153,7 @@ function isSatisfied(agent: Agent): boolean {
   );
 }
 
-function isNearWater(agent: Agent, world: World): boolean {
+export function isNearWater(agent: Agent, world: World): boolean {
   for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
     // tileAt wraps, so water across the seam is reachable on the torus.
     if (world.tileAt(agent.x + dx, agent.y + dy).biome === "water") {

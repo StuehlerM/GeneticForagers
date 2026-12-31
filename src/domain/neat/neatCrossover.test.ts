@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createRng } from "../rng";
 import { crossoverNeat } from "./neatCrossover";
 import type { ConnectionGene, NeatGenome, NodeGene } from "./neatGenome";
+import { expressNetwork } from "./neatNetwork";
 
 const IN = { id: 0, type: "input" } as const;
 const BIAS = { id: 1, type: "bias" } as const;
@@ -70,5 +71,19 @@ describe("crossoverNeat", () => {
     const second = crossoverNeat(createRng(9), a, 2, b, 1);
     expect(first).toEqual(second);
     expect(JSON.stringify(a)).toBe(before);
+  });
+
+  it("never produces a cycle when equal-fitness parents hold opposing hidden edges", () => {
+    const HID2 = { id: 4, type: "hidden" } as const;
+    const a = genome(
+      [IN, BIAS, OUT, HID, HID2],
+      [conn(0, 0, 3), conn(1, 0, 4), conn(2, 3, 2), conn(3, 4, 2), conn(10, 3, 4, 0.8)],
+    );
+    const b = genome(
+      [IN, BIAS, OUT, HID, HID2],
+      [conn(0, 0, 3), conn(1, 0, 4), conn(2, 3, 2), conn(3, 4, 2), conn(11, 4, 3, -0.8)],
+    );
+    const child = crossoverNeat(createRng(5), a, 10, b, 10);
+    expect(() => expressNetwork(child).decide([0.5])).not.toThrow();
   });
 });

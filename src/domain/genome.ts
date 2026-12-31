@@ -1,7 +1,7 @@
 import { type BodyGenome, createRandomBody } from "./body";
 import type { Topology } from "./brain";
 import type { InnovationTracker } from "./neat/innovation";
-import { createMinimalGenome, type NeatGenome } from "./neat/neatGenome";
+import { createSeededGenome, type NeatGenome } from "./neat/neatGenome";
 import { type NeatMutationParams, neatOffspring } from "./neat/neatReproduce";
 import type { Rng } from "./rng";
 
@@ -11,14 +11,14 @@ export interface Genome {
   readonly brain: NeatGenome;
 }
 
-export const DEFAULT_MUTATION_RATE = 0.1;
-export const DEFAULT_MUTATION_STRENGTH = 0.3;
+export const DEFAULT_MUTATION_RATE = 0.2;
+export const DEFAULT_MUTATION_STRENGTH = 0.15;
 
 const BODY_GENE_MIN = 0;
 const BODY_GENE_MAX = 1;
 const CROSSOVER_PROBABILITY = 0.5;
 
-/** Builds a fresh genome: random body plus a minimal (hidden-less) NEAT brain. */
+/** Builds a fresh genome: random body plus an initial NEAT brain matching `topology`. */
 export function createRandomGenome(
   rng: Rng,
   tracker: InnovationTracker,
@@ -26,7 +26,14 @@ export function createRandomGenome(
 ): Genome {
   return {
     body: createRandomBody(rng),
-    brain: createMinimalGenome(rng, tracker, topology.inputs, topology.outputs),
+    brain: createSeededGenome(
+      rng,
+      tracker,
+      topology.inputs,
+      topology.outputs,
+      topology.hiddenLayers ?? [],
+      topology.skipDensity ?? 0,
+    ),
   };
 }
 

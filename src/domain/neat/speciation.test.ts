@@ -84,4 +84,18 @@ describe("SpeciesRegistry.adjustThreshold", () => {
     expect(registry.threshold).toBeLessThan(0.05);
     expect(registry.threshold).toBeGreaterThanOrEqual(0);
   });
+
+  it("supports incremental assign and remove without losing species tracking", () => {
+    const registry = new SpeciesRegistry(1);
+    const idA = registry.assign({ id: 1, genome: FAMILY_A[0]!, fitness: 5 });
+    const idA2 = registry.assign({ id: 2, genome: FAMILY_A[1]!, fitness: 8 });
+    const idB = registry.assign({ id: 3, genome: FAMILY_B[0]!, fitness: 3 });
+    expect(idA).toBe(idA2);
+    expect(idB).not.toBe(idA);
+    expect(registry.count).toBe(2);
+
+    registry.remove(3);
+    expect(registry.assignmentOf(3)).toBeUndefined();
+    expect(registry.count).toBe(1);
+  });
 });

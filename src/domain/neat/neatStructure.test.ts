@@ -3,7 +3,13 @@ import { createRng, type Rng } from "../rng";
 import { createInnovationTracker, type InnovationTracker } from "./innovation";
 import { createMinimalGenome, firstHiddenNodeId, type NeatGenome } from "./neatGenome";
 import { expressNetwork } from "./neatNetwork";
-import { addConnection, addNode } from "./neatStructure";
+import {
+  addConnection,
+  addNode,
+  addRecurrentConnection,
+  mutateActivation,
+  toggleConnection,
+} from "./neatStructure";
 
 const INPUTS = 3;
 const OUTPUTS = 2;
@@ -73,5 +79,38 @@ describe("addConnection", () => {
     }
     const out = expressNetwork(genome).decide([0.1, -0.2, 0.3]);
     expect(out).toHaveLength(OUTPUTS);
+  });
+});
+
+describe("richer architectural mutations", () => {
+  it("adds expressible 1-tick recurrent connections", () => {
+    const { rng, tracker, genome } = setup(7);
+    const withHidden = addNode(rng, tracker, genome);
+    const withRec = addRecurrentConnection(rng, tracker, withHidden);
+    const recEdges = withRec.connections.filter((c) => c.recurrent);
+    expect(recEdges).toHaveLength(1);
+    const net = expressNetwork(withRec);
+    expect(net.decide([0.2, -0.3, 0.5])).toHaveLength(OUTPUTS);
+    expect(net.decide([0, 0, 0])).toHaveLength(OUTPUTS);
+  });
+
+  it("toggles connection enabled state safely without breaking expression", () => {
+    const { rng, genome } = setup(9);
+    const toggled = toggleConnection(rng, genome);
+    const disabledCount = toggled.connections.filter((c) => !c.enabled).length;
+    expect(disabledCount).toBe(1);
+    expect(expressNetwork(toggled).decide([0.1, 0.2, 0.3])).toHaveLength(OUTPUTS);
+  });
+
+  it("mutates hidden node activation functions while keeping output nodes unchanged", () => {
+    const { rng, tracker, genome } = setup(11);
+    const withHidden = addNode(rng, tracker, genome);
+    const mutated = mutateActivation(rng, withHidden);
+    const hidden = mutated.nodes.find((n) => n.type === "hidden");
+    expect(hidden?.activation).toBeDefined();
+    expect(hidden?.activation).not.toBe("tanh");
+    expect(mutated.nodes.filter((n) => n.type === "output").every((n) => n.activation === undefined)).toBe(
+      true,
+    );
   });
 });

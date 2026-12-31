@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type BiomeType, getBiomeConfig } from "./biome";
-import { DEFAULT_TOPOLOGY } from "./brain";
+import { DEFAULT_TOPOLOGY, initialHiddenCount } from "./brain";
 import { createForager, type Forager } from "./forager";
 import { createRandomGenome } from "./genome";
 import { createInnovationTracker, type InnovationTracker } from "./neat/innovation";
@@ -36,7 +36,8 @@ function fixedBrain(outputs: number[]): { decide: () => number[] } {
 
 function newTracker(): InnovationTracker {
   return createInnovationTracker(
-    firstHiddenNodeId(DEFAULT_TOPOLOGY.inputs, DEFAULT_TOPOLOGY.outputs),
+    firstHiddenNodeId(DEFAULT_TOPOLOGY.inputs, DEFAULT_TOPOLOGY.outputs) +
+      initialHiddenCount(DEFAULT_TOPOLOGY),
   );
 }
 
@@ -202,9 +203,13 @@ describe("Simulation.tick", () => {
 
   it("lets an attacking forager damage an adjacent one", () => {
     const world = grasslandWorld(8, 8);
-    const genome = () => createRandomGenome(createRng(1), newTracker(), DEFAULT_TOPOLOGY);
-    const attacker = createForager({ id: 1, x: 4, y: 4, genome: genome() });
-    const victim = createForager({ id: 2, x: 5, y: 4, genome: genome() }); // adjacent
+    const makeGenome = (seed: number, carnivory: number) => {
+      const g = createRandomGenome(createRng(seed), newTracker(), DEFAULT_TOPOLOGY);
+      g.body[4] = carnivory;
+      return g;
+    };
+    const attacker = createForager({ id: 1, x: 4, y: 4, genome: makeGenome(1, 0.9) });
+    const victim = createForager({ id: 2, x: 5, y: 4, genome: makeGenome(2, 0.1) }); // adjacent prey
     // Attack output (index 5) high, no movement.
     const predator: Forager = { ...attacker, brain: fixedBrain([0, 0, 0, 0, 0, 1]) };
     const prey: Forager = { ...victim, brain: fixedBrain([0, 0, 0, 0, 0, 0]) };
@@ -328,5 +333,194 @@ describe("Simulation.tick", () => {
     sim.tick();
     expect(mover.agent.x).toBe(0); // wrapped from x=5 (width 6) past the right edge
     expect(mover.agent.y).toBe(0);
+  });
+
+  it("lets two nearby adult well-fed agents breed naturally via OUT_MATE and pay energy", () => {
+    const world = grasslandWorld(8, 8);
+    const makeReady = (id: number, x: number, y: number): Forager => {
+      const genome = createRandomGenome(createRng(id), newTracker(), DEFAULT_TOPOLOGY);
+      const base = createForager({ id, x, y, genome, energy: 90, hydration: 90 });
+      base.agent.age = 120;
+      return { ...base, brain: fixedBrain([0, 0, 0, 0, 1, 0]) }; // strong breed desire
+    };
+    const a = makeReady(1, 3, 3);
+    const b = makeReady(2, 4, 3);
+
+    const sim = new Simulation({
+      world,
+      foragers: [a, b],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, carryingCapacity: 10 }, // rescue off: only natural mating
+      startId: 3,
+    });
+
+    sim.tick();
+    expect(sim.naturalBirths).toBe(1);
+    expect(sim.rescueBirths).toBe(0);
+    expect(sim.foragers.length).toBe(3);
+    expect(a.naturalOffspring).toBe(1);
+    expect(b.naturalOffspring).toBe(1);
+    expect(a.mateCooldown).toBeGreaterThan(0);
+    expect(a.agent.energy).toBeLessThan(75); // paid mateEnergyCost
+    expect(sim.foragers[2]!.generation).toBe(1);
+  });
+
+  it("prevents starving agents from breeding naturally even with high OUT_MATE", () => {
+    const world = grasslandWorld(8, 8);
+    const makeHungry = (id: number, x: number, y: number): Forager => {
+      const genome = createRandomGenome(createRng(id), newTracker(), DEFAULT_TOPOLOGY);
+      const base = createForager({ id, x, y, genome, energy: 20, hydration: 90 });
+      base.agent.age = 120;
+      return { ...base, brain: fixedBrain([0, 0, 0, 0, 1, 0]) };
+    };
+    const sim = new Simulation({
+      world,
+      foragers: [makeHungry(1, 3, 3), makeHungry(2, 4, 3)],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, carryingCapacity: 10 },
+      startId: 3,
+    });
+
+    sim.tick();
+    expect(sim.naturalBirths).toBe(0);
+    expect(sim.foragers.length).toBe(2);
+  });
+
+  it("charges attackEnergyCost even when an attack misses (no target in range)", () => {
+    const world = grasslandWorld(8, 8);
+    const make = (id: number, outputs: number[]): Forager => {
+      const genome = createRandomGenome(createRng(id), newTracker(), DEFAULT_TOPOLOGY);
+      const base = createForager({ id, x: 2, y: 2, genome, energy: 80 });
+      return {
+        ...base,
+        brain: fixedBrain(outputs),
+        traits: { ...base.traits, metabolism: 1, size: 1, sightRadius: 3 },
+      };
+    };
+    const whiffing = make(1, [0, 0, 0, 0, 0, 1]); // attacks empty air
+    const calm = make(2, [0, 0, 0, 0, 0, 0]);
+    calm.agent.x = 6; // far outside attack range
+    calm.agent.y = 6;
+
+    const sim = new Simulation({
+      world,
+      foragers: [whiffing, calm],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, attackEnergyCost: 3 },
+      startId: 3,
+    });
+
+    sim.tick();
+    expect(whiffing.agent.energy).toBeLessThan(calm.agent.energy - 2);
+  });
+
+  it("evolves foraging and natural breeding beyond un-evolved random brains", () => {
+    const sim = createSimulation({
+      seed: 4,
+      width: 64,
+      height: 64,
+      population: 60,
+      config: { carryingCapacity: 120, minPopulation: 40, minCarnivores: 8 },
+    });
+    for (let i = 0; i < 2000; i++) {
+      sim.tick();
+    }
+    const n = sim.foragers.length;
+    const avgFood = sim.foragers.reduce((s, f) => s + f.foodEaten + f.meatEaten, 0) / n;
+    expect(n).toBeGreaterThanOrEqual(40);
+    expect(avgFood).toBeGreaterThan(35);
+    expect(sim.naturalBirths).toBeGreaterThan(15);
+    expect(sim.speciesCount).toBeGreaterThanOrEqual(1);
+    expect(sim.speciesCount).toBeLessThan(35); // no per-tick speciation explosion
+  });
+
+  it("enforces diet specialization (carnivores digest little plant food, deal lethal bites + kill bonus)", () => {
+    const world = grasslandWorld(8, 8);
+    const makeWithDiet = (id: number, x: number, y: number, carnivory: number, outputs: number[]) => {
+      const genome = createRandomGenome(createRng(id), newTracker(), DEFAULT_TOPOLOGY);
+      genome.body[4] = carnivory;
+      const base = createForager({ id, x, y, genome, energy: 50, hydration: 50 });
+      return {
+        ...base,
+        brain: fixedBrain(outputs),
+        traits: { ...base.traits, size: 1, metabolism: 1, carnivory },
+      };
+    };
+
+    const herb = makeWithDiet(1, 2, 2, 0, [0, 0, 1, 0, 0, 0]); // eats grass
+    const carnGrazer = makeWithDiet(2, 6, 6, 1, [0, 0, 1, 0, 0, 0]); // tries to eat grass
+    const hunter = makeWithDiet(3, 4, 4, 1, [0, 0, 0, 0, 0, 1]); // attacks prey
+    const prey = makeWithDiet(4, 5, 4, 0, [0, 0, 0, 0, 0, 0]);
+    prey.agent.health = 20; // one bite kills prey
+
+    const sim = new Simulation({
+      world,
+      foragers: [herb, carnGrazer, hunter, prey],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, minCarnivores: 0 },
+      startId: 5,
+    });
+
+    sim.tick();
+    expect(herb.foodEaten).toBeGreaterThan(carnGrazer.foodEaten * 5);
+    expect(hunter.kills).toBe(1);
+    expect(sim.totalKills).toBe(1);
+    expect(hunter.meatEaten).toBeGreaterThan(20);
+    expect(hunter.agent.hydration).toBeGreaterThan(50); // carcass hydration bonus
+  });
+
+  it("blocks natural mating between incompatible diets (assortative speciation)", () => {
+    const world = grasslandWorld(8, 8);
+    const makeReady = (id: number, x: number, y: number, carnivory: number): Forager => {
+      const genome = createRandomGenome(createRng(id), newTracker(), DEFAULT_TOPOLOGY);
+      genome.body[4] = carnivory;
+      const base = createForager({ id, x, y, genome, energy: 90, hydration: 90 });
+      base.agent.age = 120;
+      return { ...base, brain: fixedBrain([0, 0, 0, 0, 1, 0]) };
+    };
+    const sim = new Simulation({
+      world,
+      foragers: [makeReady(1, 3, 3, 0.05), makeReady(2, 4, 3, 0.95)],
+      rng: createRng(1),
+      tracker: newTracker(),
+      topology: DEFAULT_TOPOLOGY,
+      config: { minPopulation: 0, minCarnivores: 0, carryingCapacity: 10 },
+      startId: 3,
+    });
+
+    sim.tick();
+    expect(sim.naturalBirths).toBe(0);
+  });
+
+  it("round-trips Simulation.toSnapshot / fromSnapshot with bit-for-bit deterministic continuation", () => {
+    const simA = createSimulation({
+      seed: 19,
+      width: 32,
+      height: 32,
+      population: 20,
+      config: { carryingCapacity: 40, minPopulation: 15, minCarnivores: 4 },
+    });
+    for (let i = 0; i < 60; i++) simA.tick();
+
+    const restored = Simulation.fromSnapshot(structuredClone(simA.toSnapshot()));
+    for (let i = 0; i < 30; i++) {
+      simA.tick();
+      restored.tick();
+    }
+    expect(restored.tickCount).toBe(simA.tickCount);
+    expect(restored.totalBirths).toBe(simA.totalBirths);
+    expect(restored.totalDeaths).toBe(simA.totalDeaths);
+    expect(restored.totalKills).toBe(simA.totalKills);
+    expect(restored.foragers.map((f) => [f.agent.id, f.agent.x, f.agent.y, f.agent.energy])).toEqual(
+      simA.foragers.map((f) => [f.agent.id, f.agent.x, f.agent.y, f.agent.energy]),
+    );
   });
 });

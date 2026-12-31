@@ -4,6 +4,8 @@ import type { Rng } from "./rng";
 export interface FitnessWeights {
   /** Multiplier on total food eaten. */
   readonly foodWeight: number;
+  /** Multiplier on total water drunk (optional for backwards compatibility). */
+  readonly waterWeight?: number;
   /** Multiplier on number of offspring parented. */
   readonly offspringWeight: number;
 }
@@ -17,11 +19,12 @@ export const DEFAULT_FITNESS_WEIGHTS: FitnessWeights = {
   offspringWeight: 5,
 };
 
-/** How well a forager has done: survival age plus small food/offspring bonuses. */
+/** How well a forager has done: survival age plus food, water, and offspring bonuses. */
 export function fitness(forager: Forager, weights: FitnessWeights): number {
   return (
     forager.agent.age +
     weights.foodWeight * forager.foodEaten +
+    (weights.waterWeight ?? 0) * (forager.waterDrunk ?? 0) +
     weights.offspringWeight * forager.offspring
   );
 }
@@ -51,4 +54,32 @@ export function rouletteSelect<T>(
     }
   }
   return items[items.length - 1] as T;
+}
+
+/**
+ * Scale-invariant tournament selection: samples `tournamentSize` items uniformly
+ * and returns the highest-scoring one. Delivers strong, consistent selection
+ * pressure even when baseline scores (like survival age) have a large offset.
+ */
+export function tournamentSelect<T>(
+  rng: Rng,
+  items: readonly T[],
+  scoreOf: (item: T) => number,
+  tournamentSize = 4,
+): T {
+  if (items.length === 0) {
+    throw new Error("tournamentSelect: no items to choose from");
+  }
+  const rounds = Math.max(1, Math.min(tournamentSize, items.length));
+  let best = rng.pick(items);
+  let bestScore = scoreOf(best);
+  for (let i = 1; i < rounds; i++) {
+    const candidate = rng.pick(items);
+    const score = scoreOf(candidate);
+    if (score > bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best;
 }

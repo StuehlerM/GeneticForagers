@@ -63,4 +63,25 @@ describe("serializeGenome / deserializeGenome", () => {
     };
     expect(() => deserializeGenome(JSON.stringify(bad))).toThrow();
   });
+
+  it("round-trips recurrent connections and hidden node activations", () => {
+    const g = sampleGenome();
+    const hidden = g.brain.nodes.find((n) => n.type === "hidden");
+    if (hidden) {
+      hidden.activation = "sigmoid";
+    }
+    g.brain.connections.push({
+      innovation: 9999,
+      from: hidden ? hidden.id : 0,
+      to: hidden ? hidden.id : 0,
+      weight: 0.42,
+      enabled: true,
+      recurrent: true,
+    });
+    const parsed = deserializeGenome(serializeGenome(g));
+    expect(parsed).toEqual(g);
+    expect(expressNetwork(parsed.brain).decide(Array(DEFAULT_TOPOLOGY.inputs).fill(0.1))).toHaveLength(
+      DEFAULT_TOPOLOGY.outputs,
+    );
+  });
 });

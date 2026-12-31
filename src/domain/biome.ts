@@ -23,17 +23,18 @@ export interface BiomeConfig {
 const FOOD_NONE = 0;
 const FOOD_MOUNTAINS = 3;
 const FOOD_DESERT = 5;
-const FOOD_GRASSLAND = 20;
-const FOOD_FOREST = 30;
-const FOOD_JUNGLE = 50;
+const FOOD_GRASSLAND = 15;
+const FOOD_FOREST = 25;
+const FOOD_JUNGLE = 40;
 
-// Regrowth per tick, scaled loosely with capacity.
+// Regrowth per tick: kept below minimum agent passive energy drain so no agent
+// can survive indefinitely by camping motionless on a single tile.
 const REGROW_NONE = 0;
 const REGROW_MOUNTAINS = 0.005;
 const REGROW_DESERT = 0.01;
-const REGROW_GRASSLAND = 0.1;
-const REGROW_FOREST = 0.12;
-const REGROW_JUNGLE = 0.25;
+const REGROW_GRASSLAND = 0.04;
+const REGROW_FOREST = 0.06;
+const REGROW_JUNGLE = 0.1;
 
 const CONFIG: Readonly<Record<BiomeType, BiomeConfig>> = {
   water: { passable: false, maxFood: FOOD_NONE, regrowPerTick: REGROW_NONE },
@@ -52,12 +53,13 @@ const CONFIG: Readonly<Record<BiomeType, BiomeConfig>> = {
   },
 };
 
-// Elevation/moisture thresholds for the Whittaker-style lookup. Inputs are in [0, 1].
-const WATER_LEVEL = 0.32;
-const MOUNTAIN_LEVEL = 0.82;
-const MOISTURE_DESERT_MAX = 0.3;
+// Elevation/moisture thresholds for the Whittaker-style lookup. Inputs are
+// contrast-normalized to [0, 1] across the generated world.
+const WATER_LEVEL = 0.2;
+const MOUNTAIN_LEVEL = 0.87;
+const MOISTURE_DESERT_MAX = 0.22;
 const MOISTURE_GRASSLAND_MAX = 0.55;
-const MOISTURE_FOREST_MAX = 0.78;
+const MOISTURE_FOREST_MAX = 0.8;
 
 export function getBiomeConfig(type: BiomeType): BiomeConfig {
   return CONFIG[type];

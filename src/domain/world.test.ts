@@ -67,6 +67,29 @@ describe("generateWorld", () => {
     }
   });
 
+  it("generates all six biomes with healthy water and land diversity on a 128x128 map", () => {
+    const world = generateWorld({ seed: 1, width: 128, height: 128 });
+    const counts = new Map<string, number>();
+    for (const tile of world.tiles) {
+      counts.set(tile.biome, (counts.get(tile.biome) ?? 0) + 1);
+    }
+    for (const biome of BIOME_TYPES) {
+      expect(counts.get(biome) ?? 0).toBeGreaterThan(500); // >3% of 16,384 tiles each
+    }
+  });
+
+  it("wraps terrain smoothly across torus seams without a hard edge discontinuity", () => {
+    const world = generateWorld({ seed: 7, width: 128, height: 128 });
+    let seamDiffs = 0;
+    let interiorDiffs = 0;
+    for (let y = 0; y < world.height; y++) {
+      if (world.tileAt(0, y).biome !== world.tileAt(world.width - 1, y).biome) seamDiffs++;
+      if (world.tileAt(64, y).biome !== world.tileAt(63, y).biome) interiorDiffs++;
+    }
+    // Seam transition frequency should stay comparable to an interior slice.
+    expect(seamDiffs).toBeLessThan(interiorDiffs * 2 + 10);
+  });
+
 });
 
 describe("World wrapping (torus)", () => {

@@ -27,14 +27,35 @@ export function rgbToCss(rgb: Rgb): string {
 }
 
 /** Blends a biome's base colour toward the food colour by a 0..1 fill ratio. */
-export function tileColor(biome: BiomeType, foodRatio: number): string {
+export function tileRgb(
+  biome: BiomeType,
+  foodRatio: number,
+  lightMultiplier = 1,
+): Rgb {
   const base = BIOME_RGB[biome];
   const t = Math.min(1, Math.max(0, foodRatio)) * MAX_FOOD_TINT;
-  return rgbToCss([
-    Math.round(base[0] + (FOOD_RGB[0] - base[0]) * t),
-    Math.round(base[1] + (FOOD_RGB[1] - base[1]) * t),
-    Math.round(base[2] + (FOOD_RGB[2] - base[2]) * t),
-  ]);
+  const r = Math.round((base[0] + (FOOD_RGB[0] - base[0]) * t) * lightMultiplier);
+  const g = Math.round((base[1] + (FOOD_RGB[1] - base[1]) * t) * lightMultiplier);
+  const b = Math.round((base[2] + (FOOD_RGB[2] - base[2]) * t) * lightMultiplier);
+  return [
+    Math.min(255, Math.max(0, r)),
+    Math.min(255, Math.max(0, g)),
+    Math.min(255, Math.max(0, b)),
+  ];
+}
+
+/** Blends a biome's base colour toward the food colour by a 0..1 fill ratio. */
+export function tileColor(biome: BiomeType, foodRatio: number): string {
+  return rgbToCss(tileRgb(biome, foodRatio));
+}
+
+/** Stable, high-contrast HSL colour derived from a NEAT species id. */
+export function speciesColor(speciesId: number | undefined): string {
+  if (speciesId === undefined) {
+    return rgbToCss(FORAGER_RGB);
+  }
+  const hue = Math.round((speciesId * 137.508) % 360);
+  return `hsl(${hue}, 82%, 62%)`;
 }
 
 export { BIOME_TYPES };

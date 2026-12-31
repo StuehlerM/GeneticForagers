@@ -23,6 +23,27 @@ export function pickForagerAt(
   return foragers.find((f) => f.agent.x === tileX && f.agent.y === tileY);
 }
 
+/** Picks the closest forager within `maxRadius` tiles of a click position. */
+export function pickNearestForager(
+  foragers: readonly Forager[],
+  tileX: number,
+  tileY: number,
+  maxRadius = 2.5,
+): Forager | undefined {
+  let best: Forager | undefined;
+  let bestDistSq = maxRadius * maxRadius;
+  for (const f of foragers) {
+    const dx = f.agent.x - tileX;
+    const dy = f.agent.y - tileY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= bestDistSq) {
+      bestDistSq = distSq;
+      best = f;
+    }
+  }
+  return best;
+}
+
 /**
  * Positions a NEAT genome's nodes for drawing: inputs/bias on the left, outputs
  * on the right, hidden nodes in columns by their longest-path depth. Nodes in a
@@ -71,7 +92,7 @@ function assignColumns(genome: NeatGenome): Map<number, number> {
 
   const hiddenDepths = genome.nodes
     .filter((n) => n.type === "hidden")
-    .map((n) => depthOf(n.id, new Set()));
+    .map((n) => Math.max(1, depthOf(n.id, new Set())));
   const outputColumn = Math.max(1, ...hiddenDepths, 0) + (hiddenDepths.length > 0 ? 1 : 0);
 
   const columns = new Map<number, number>();
@@ -79,7 +100,7 @@ function assignColumns(genome: NeatGenome): Map<number, number> {
     if (typeById.get(node.id) === "output") {
       columns.set(node.id, Math.max(1, outputColumn));
     } else if (node.type === "hidden") {
-      columns.set(node.id, depthOf(node.id, new Set()));
+      columns.set(node.id, Math.max(1, depthOf(node.id, new Set())));
     } else {
       columns.set(node.id, 0); // inputs and bias
     }
@@ -108,8 +129,8 @@ function enabledIncoming(genome: NeatGenome): Map<number, number[]> {
   const incoming = new Map<number, number[]>();
   const bias = biasNodeId(genome.inputs);
   for (const conn of genome.connections) {
-    if (!conn.enabled || conn.from === bias) {
-      continue; // bias handled as a source column-0 node, not a depth driver
+    if (!conn.enabled || conn.recurrent || conn.from === bias) {
+      continue; // recurrent edges & bias don't drive feed-forward column depth
     }
     const list = incoming.get(conn.to);
     if (list) {

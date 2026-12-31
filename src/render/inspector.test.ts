@@ -7,7 +7,7 @@ import {
   type NeatGenome,
 } from "../domain/neat/neatGenome";
 import { createRng } from "../domain/rng";
-import { layoutNetwork, pickForagerAt } from "./inspector";
+import { layoutNetwork, pickForagerAt, pickNearestForager } from "./inspector";
 
 function foragerAt(id: number, x: number, y: number): Forager {
   return { agent: { id, x, y } } as unknown as Forager;
@@ -27,6 +27,11 @@ describe("pickForagerAt", () => {
 
   it("returns undefined when the tile is empty", () => {
     expect(pickForagerAt(foragers, 0, 0)).toBeUndefined();
+  });
+
+  it("pickNearestForager finds the closest agent within a click radius", () => {
+    expect(pickNearestForager(foragers, 6.2, 1.5, 2.5)?.agent.id).toBe(2);
+    expect(pickNearestForager(foragers, 0, 0, 2.5)).toBeUndefined();
   });
 });
 

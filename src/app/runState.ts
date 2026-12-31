@@ -1,6 +1,11 @@
-export const MIN_SPEED = 0.25;
-export const MAX_SPEED = 16;
+export const MIN_SPEED = 0.05;
+export const MAX_SPEED = 64;
 export const DEFAULT_SPEED = 1;
+
+/** Logarithmic speed stops giving fine control at slow viewing speeds and fast training. */
+export const SPEED_STEPS: readonly number[] = [
+  0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 1.5, 2, 4, 8, 16, 32, 64,
+];
 
 const PAUSED_SPEED = 0;
 

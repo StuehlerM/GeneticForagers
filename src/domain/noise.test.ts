@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPerlinNoise2D } from "./noise";
+import { createPeriodicPerlinNoise2D, createPerlinNoise2D } from "./noise";
 
 describe("createPerlinNoise2D", () => {
   it("is deterministic for the same seed", () => {
@@ -45,6 +45,30 @@ describe("createPerlinNoise2D", () => {
       const x = i * 0.05 + 0.123;
       const y = i * 0.07 + 0.456;
       expect(Math.abs(noise(x, y) - noise(x + step, y))).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe("createPeriodicPerlinNoise2D", () => {
+  it("wraps seamlessly with exact periodX and periodY", () => {
+    const px = 6;
+    const py = 8;
+    const noise = createPeriodicPerlinNoise2D(123, px, py);
+    for (let i = 0; i < 30; i++) {
+      const x = i * 0.27;
+      const y = i * 0.41;
+      expect(noise(x, y)).toBeCloseTo(noise(x + px, y), 12);
+      expect(noise(x, y)).toBeCloseTo(noise(x, y + py), 12);
+      expect(noise(x, y)).toBeCloseTo(noise(x + px, y + py), 12);
+    }
+  });
+
+  it("is continuous across the period seam", () => {
+    const px = 6;
+    const noise = createPeriodicPerlinNoise2D(77, px, px);
+    for (let i = 0; i < 20; i++) {
+      const y = i * 0.31;
+      expect(Math.abs(noise(0, y) - noise(px - 0.01, y))).toBeLessThan(0.1);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BODY_GENE_COUNT } from "./body";
-import { DEFAULT_TOPOLOGY } from "./brain";
+import { DEFAULT_TOPOLOGY, initialHiddenCount } from "./brain";
 import { createRandomGenome, reproduce } from "./genome";
 import { createInnovationTracker } from "./neat/innovation";
 import { firstHiddenNodeId } from "./neat/neatGenome";
@@ -9,8 +9,10 @@ import { createRng } from "./rng";
 
 const T = DEFAULT_TOPOLOGY;
 
-function tracker() {
-  return createInnovationTracker(firstHiddenNodeId(T.inputs, T.outputs));
+function tracker(topology = T) {
+  return createInnovationTracker(
+    firstHiddenNodeId(topology.inputs, topology.outputs) + initialHiddenCount(topology),
+  );
 }
 
 function inputs(): number[] {
@@ -18,13 +20,22 @@ function inputs(): number[] {
 }
 
 describe("createRandomGenome", () => {
-  it("has a body vector and an expressible minimal brain", () => {
+  it("has a body vector and an expressible brain matching the topology", () => {
     const g = createRandomGenome(createRng(1), tracker(), T);
     expect(g.body).toHaveLength(BODY_GENE_COUNT);
     expect(g.brain.inputs).toBe(T.inputs);
     expect(g.brain.outputs).toBe(T.outputs);
-    expect(g.brain.nodes.some((n) => n.type === "hidden")).toBe(false);
+    expect(g.brain.nodes.filter((n) => n.type === "hidden")).toHaveLength(
+      initialHiddenCount(T),
+    );
     expect(expressNetwork(g.brain).decide(inputs())).toHaveLength(T.outputs);
+  });
+
+  it("produces a hidden-less minimal brain when hiddenLayers is empty", () => {
+    const minimal = { inputs: 4, outputs: 2, hiddenLayers: [] as const };
+    const g = createRandomGenome(createRng(2), tracker(minimal), minimal);
+    expect(g.brain.nodes.some((n) => n.type === "hidden")).toBe(false);
+    expect(expressNetwork(g.brain).decide([0.1, 0.2, 0.3, 0.4])).toHaveLength(2);
   });
 
   it("is deterministic for the same seed", () => {

@@ -13,6 +13,8 @@ export interface Rng {
   range(min: number, max: number): number;
   /** Uniformly picks one element; throws on an empty array. */
   pick<T>(items: readonly T[]): T;
+  /** Current internal uint32 PRNG state (pass back to `createRng` to resume exactly). */
+  getState(): number;
 }
 
 const UINT32_RANGE = 0x100000000; // 2^32
@@ -44,5 +46,7 @@ export function createRng(seed: number): Rng {
     return items[int(items.length)] as T;
   };
 
-  return { next, int, range, pick };
+  const getState = (): number => state;
+
+  return { next, int, range, pick, getState };
 }

@@ -15,10 +15,28 @@ export interface Forager {
   readonly brain: Brain;
   /** Accumulates fractional movement so `maxSpeed` yields whole tile steps. */
   moveAccumulator: number;
-  /** Total food eaten over this forager's life (a fitness term). */
+  /** Ticks remaining before this forager can biologically breed again. */
+  mateCooldown: number;
+  /** Total plant energy eaten over this forager's life. */
   foodEaten: number;
-  /** Number of children this forager has parented (a fitness term). */
+  /** Total meat energy gained from predation over this forager's life. */
+  meatEaten: number;
+  /** Total prey kills scored by this forager. */
+  kills: number;
+  /** Total hydration drunk over this forager's life. */
+  waterDrunk: number;
+  /** Number of children this forager has parented (natural + rescue). */
   offspring: number;
+  /** Number of children conceived via agent-driven mating. */
+  naturalOffspring: number;
+  /** Lineage depth: 0 for initial/reseeded random brains, max(parent)+1 for offspring. */
+  generation: number;
+  /** Last tick's brain outputs (for visual state cues and inspector). */
+  lastOutputs: readonly number[];
+  /** True on the tick this forager bred (for visual cues). */
+  bredThisTick: boolean;
+  /** True on the tick this forager landed an attack (for visual cues). */
+  attackedThisTick: boolean;
 }
 
 export interface ForagerInit {
@@ -26,6 +44,9 @@ export interface ForagerInit {
   readonly x: number;
   readonly y: number;
   readonly genome: Genome;
+  readonly energy?: number;
+  readonly hydration?: number;
+  readonly generation?: number;
 }
 
 export function createForager(init: ForagerInit): Forager {
@@ -36,6 +57,8 @@ export function createForager(init: ForagerInit): Forager {
     x: init.x,
     y: init.y,
     metabolism: traits.metabolism,
+    ...(init.energy !== undefined ? { energy: init.energy } : {}),
+    ...(init.hydration !== undefined ? { hydration: init.hydration } : {}),
   });
   return {
     agent,
@@ -43,7 +66,16 @@ export function createForager(init: ForagerInit): Forager {
     traits,
     brain,
     moveAccumulator: 0,
+    mateCooldown: 0,
     foodEaten: 0,
+    meatEaten: 0,
+    kills: 0,
+    waterDrunk: 0,
     offspring: 0,
+    naturalOffspring: 0,
+    generation: init.generation ?? 0,
+    lastOutputs: [],
+    bredThisTick: false,
+    attackedThisTick: false,
   };
 }

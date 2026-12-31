@@ -1,3 +1,11 @@
+/** Serializable snapshot of an {@link InnovationTracker} for worker handoffs. */
+export interface InnovationSnapshot {
+  readonly nextInnovation: number;
+  readonly nextNodeId: number;
+  readonly connectionHistory: readonly (readonly [string, number])[];
+  readonly splitHistory: readonly (readonly [number, number])[];
+}
+
 /**
  * Hands out the global historical markings (innovation numbers) NEAT uses to
  * align genes across genomes. Within one reproduction batch, identical
@@ -12,6 +20,8 @@ export interface InnovationTracker {
   nodeIdForSplit(splitConnectionInnovation: number): number;
   /** Clears the per-batch dedup history; counters keep growing. */
   resetBatch(): void;
+  /** Captures tracker state for lossless snapshot/worker transfer. */
+  snapshot(): InnovationSnapshot;
 }
 
 /**
@@ -23,10 +33,29 @@ export function createInnovationTracker(
   firstNodeId: number,
   firstInnovation = 0,
 ): InnovationTracker {
-  let nextInnovation = firstInnovation;
-  let nextNodeId = firstNodeId;
-  let connectionHistory = new Map<string, number>();
-  let splitHistory = new Map<number, number>();
+  return buildTracker(firstNodeId, firstInnovation, new Map(), new Map());
+}
+
+/** Restores an {@link InnovationTracker} from a previously saved snapshot. */
+export function restoreInnovationTracker(snap: InnovationSnapshot): InnovationTracker {
+  return buildTracker(
+    snap.nextNodeId,
+    snap.nextInnovation,
+    new Map(snap.connectionHistory),
+    new Map(snap.splitHistory),
+  );
+}
+
+function buildTracker(
+  initialNodeId: number,
+  initialInnovation: number,
+  initialConnections: Map<string, number>,
+  initialSplits: Map<number, number>,
+): InnovationTracker {
+  let nextInnovation = initialInnovation;
+  let nextNodeId = initialNodeId;
+  let connectionHistory = initialConnections;
+  let splitHistory = initialSplits;
 
   return {
     connectionInnovation(from: number, to: number): number {
@@ -53,6 +82,15 @@ export function createInnovationTracker(
     resetBatch(): void {
       connectionHistory = new Map<string, number>();
       splitHistory = new Map<number, number>();
+    },
+
+    snapshot(): InnovationSnapshot {
+      return {
+        nextInnovation,
+        nextNodeId,
+        connectionHistory: [...connectionHistory.entries()],
+        splitHistory: [...splitHistory.entries()],
+      };
     },
   };
 }

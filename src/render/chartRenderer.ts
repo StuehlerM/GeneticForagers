@@ -29,33 +29,44 @@ export function drawChart(
   ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
 
   series.forEach((s, i) => {
-    drawSeries(ctx, samples, s, width, height);
-    drawLegend(ctx, s, i);
+    const values = samples.map((sample) => sample[s.key]);
+    drawSeries(ctx, values, s, width, height);
+    drawLegend(ctx, values, s, i);
   });
 }
 
 function drawSeries(
   ctx: CanvasRenderingContext2D,
-  samples: readonly StatsSample[],
+  values: readonly number[],
   series: ChartSeries,
   width: number,
   height: number,
 ): void {
-  const points = seriesToPolyline(
-    samples.map((sample) => sample[series.key]),
-    { width, height },
-  );
+  const points = seriesToPolyline(values, { width, height });
   if (points.length < 2) {
     return;
   }
   ctx.strokeStyle = series.color;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.stroke();
 }
 
-function drawLegend(ctx: CanvasRenderingContext2D, series: ChartSeries, index: number): void {
+function drawLegend(
+  ctx: CanvasRenderingContext2D,
+  values: readonly number[],
+  series: ChartSeries,
+  index: number,
+): void {
+  const latest = values.length > 0 ? values[values.length - 1]! : 0;
+  const max = values.length > 0 ? Math.max(...values) : 0;
+  const format = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
   ctx.fillStyle = series.color;
   ctx.font = LABEL_FONT;
-  ctx.fillText(series.label, LABEL_PADDING, LABEL_PADDING + LABEL_LINE_HEIGHT * (index + 1));
+  ctx.fillText(
+    `${series.label}: ${format(latest)} (max ${format(max)})`,
+    LABEL_PADDING,
+    LABEL_PADDING + LABEL_LINE_HEIGHT * (index + 1),
+  );
 }

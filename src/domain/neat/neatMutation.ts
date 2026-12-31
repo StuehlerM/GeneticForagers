@@ -18,9 +18,9 @@ export interface WeightMutationParams {
 }
 
 export const DEFAULT_WEIGHT_MUTATION: WeightMutationParams = {
-  rate: 0.8,
-  replaceProbability: 0.1,
-  perturbStrength: 0.5,
+  rate: 0.22,
+  replaceProbability: 0.04,
+  perturbStrength: 0.25,
 };
 
 /**

@@ -18,7 +18,7 @@ export const DEFAULT_ENVIRONMENT: EnvironmentConfig = {
   seasonLength: 6000,
   minRegrow: 0.5,
   maxRegrow: 1.5,
-  minSight: 0.5,
+  minSight: 0.65,
 };
 
 export interface EnvironmentState {

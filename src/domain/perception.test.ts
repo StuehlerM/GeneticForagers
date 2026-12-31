@@ -91,4 +91,69 @@ describe("nearestKPerception", () => {
     expect(inputs[4] as number).toBeLessThan(0);
     expect(inputs[6] as number).toBeCloseTo(2 / SIGHT);
   });
+
+  it("ignores trace regrowth dust on the current tile so the food sensor stays unblinded", () => {
+    const world = makeStripWorld();
+    world.tileAt(2, 0).food = 0.05; // tiny regrowth below edible threshold
+    const agent = createAgent({ id: 1, x: 2, y: 0 });
+    const inputs = nearestKPerception(agent, world, [], SIGHT);
+    // Still points toward real edible food at x=4 instead of returning (0,0,0).
+    expect(inputs[4] as number).toBeGreaterThan(0);
+    expect(inputs[6] as number).toBeGreaterThan(0);
+  });
+
+  it("uses a true circular sight radius (excludes out-of-circle corners)", () => {
+    // 11x11 empty world with food only at corner (+3, +3), dist = sqrt(18) ≈ 4.24 > 3.5
+    const tiles: Tile[] = Array.from({ length: 11 * 11 }, () => tile("grassland", 0));
+    tiles[8 * 11 + 8] = tile("grassland", 20);
+    const world = new World(11, 11, tiles);
+    const agent = createAgent({ id: 1, x: 5, y: 5 });
+    const inputs = nearestKPerception(agent, world, [], 3.5);
+    expect(inputs[4]).toBe(0);
+    expect(inputs[5]).toBe(0);
+    expect(inputs[6]).toBe(1); // NOT_FOUND
+  });
+
+  it("exposes local affordances (foodHere, nearWater, mateReady) and fertile mate bearing", () => {
+    const world = makeStripWorld();
+    const self = createAgent({ id: 1, x: 1, y: 0 }); // adjacent to water at x=0
+    const mate = createAgent({ id: 2, x: 3, y: 0 }); // +x fertile mate
+    world.tileAt(1, 0).food = 10;
+    const inputs = nearestKPerception(self, world, [self, mate], SIGHT, {
+      mateReady: true,
+      readyMates: [self, mate],
+    });
+    expect(inputs[13]).toBeCloseTo(1); // foodHere
+    expect(inputs[14]).toBe(1); // nearWater
+    expect(inputs[15]).toBe(1); // mateReady
+    expect(inputs[16] as number).toBeGreaterThan(0); // mateX toward +x
+    expect(inputs[18] as number).toBeLessThan(1); // mateD < 1
+  });
+
+  it("separates nearest prey and predator bearings plus relative size and diet", () => {
+    const tiles: Tile[] = Array.from({ length: 15 * 1 }, () => tile("grassland", 0));
+    const world = new World(15, 1, tiles);
+    const self = createAgent({ id: 1, x: 7, y: 0 });
+    const prey = createAgent({ id: 2, x: 9, y: 0 }); // +x herbivore, smaller
+    const pred = createAgent({ id: 3, x: 4, y: 0 }); // -x carnivore, larger
+
+    const inputs = nearestKPerception(self, world, [], 8, {
+      selfSize: 1.0,
+      entities: [
+        { agent: self, size: 1.0, carnivory: 0.2 },
+        { agent: prey, size: 0.6, carnivory: 0.1 },
+        { agent: pred, size: 1.4, carnivory: 0.9 },
+      ],
+    });
+    // Nearest agent overall is prey at dx=+2 (dist 2 < 3)
+    expect(inputs[10] as number).toBeGreaterThan(0);
+    expect(inputs[19] as number).toBeCloseTo(-0.4); // agRelSz = 0.6 - 1.0
+    expect(inputs[20] as number).toBeCloseTo(0.1); // agDiet = prey carnivory
+    // Dedicated prey sensor points +x
+    expect(inputs[21] as number).toBeGreaterThan(0);
+    expect(inputs[23] as number).toBeLessThan(1);
+    // Dedicated predator sensor points -x even though prey is closer
+    expect(inputs[24] as number).toBeLessThan(0);
+    expect(inputs[26] as number).toBeLessThan(1);
+  });
 });

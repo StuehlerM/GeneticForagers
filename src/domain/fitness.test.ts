@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FITNESS_WEIGHTS, fitness, rouletteSelect } from "./fitness";
+import {
+  DEFAULT_FITNESS_WEIGHTS,
+  fitness,
+  rouletteSelect,
+  tournamentSelect,
+} from "./fitness";
 import type { Forager } from "./forager";
 import { createRng } from "./rng";
 
@@ -16,11 +21,20 @@ function forager(age: number, foodEaten: number, offspring: number): Forager {
       metabolism: 1,
     },
     genome: { body: [], brain: { inputs: 0, outputs: 0, nodes: [], connections: [] } },
-    traits: { maxSpeed: 1, sightRadius: 1, metabolism: 1, size: 1 },
+    traits: { maxSpeed: 1, sightRadius: 1, metabolism: 1, size: 1, carnivory: 0 },
     brain: { decide: () => [] },
     moveAccumulator: 0,
+    mateCooldown: 0,
     foodEaten,
+    meatEaten: 0,
+    kills: 0,
+    waterDrunk: 0,
     offspring,
+    naturalOffspring: offspring,
+    generation: 0,
+    lastOutputs: [],
+    bredThisTick: false,
+    attackedThisTick: false,
   };
 }
 
@@ -66,5 +80,23 @@ describe("rouletteSelect", () => {
 
   it("throws on an empty list", () => {
     expect(() => rouletteSelect(createRng(1), [] as string[], () => 1)).toThrow();
+  });
+});
+
+describe("tournamentSelect", () => {
+  it("strongly favours the highest-scoring items even with a large additive baseline", () => {
+    const rng = createRng(42);
+    const items = [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009];
+    let topHalf = 0;
+    for (let i = 0; i < 500; i++) {
+      if (tournamentSelect(rng, items, (x) => x, 4) >= 1005) {
+        topHalf++;
+      }
+    }
+    expect(topHalf).toBeGreaterThan(420); // ~94% expected for k=4
+  });
+
+  it("throws on an empty list", () => {
+    expect(() => tournamentSelect(createRng(1), [] as number[], (x) => x)).toThrow();
   });
 });

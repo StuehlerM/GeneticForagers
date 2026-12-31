@@ -1,9 +1,11 @@
 import type { Genome } from "./genome";
-import type {
-  ConnectionGene,
-  NeatGenome,
-  NodeGene,
-  NodeType,
+import {
+  ACTIVATION_FNS,
+  type ActivationFn,
+  type ConnectionGene,
+  type NeatGenome,
+  type NodeGene,
+  type NodeType,
 } from "./neat/neatGenome";
 
 /** Bump when the on-disk shape changes incompatibly. */
@@ -58,17 +60,36 @@ function parseNode(value: unknown): NodeGene {
   if (typeof type !== "string" || !NODE_TYPES.includes(type as NodeType)) {
     throw new Error(`genome import: node has invalid type '${String(type)}'`);
   }
+  const activation = node["activation"];
+  if (activation !== undefined) {
+    if (
+      typeof activation !== "string" ||
+      !ACTIVATION_FNS.includes(activation as ActivationFn)
+    ) {
+      throw new Error(`genome import: node has invalid activation '${String(activation)}'`);
+    }
+    return {
+      id: parseCount(node["id"], "node.id"),
+      type: type as NodeType,
+      activation: activation as ActivationFn,
+    };
+  }
   return { id: parseCount(node["id"], "node.id"), type: type as NodeType };
 }
 
 function parseConnection(value: unknown): ConnectionGene {
   const conn = asRecord(value, "connection");
+  const recurrent = conn["recurrent"];
+  if (recurrent !== undefined && typeof recurrent !== "boolean") {
+    throw new Error("genome import: 'connection.recurrent' must be a boolean");
+  }
   return {
     innovation: parseNumber(conn["innovation"], "connection.innovation"),
     from: parseNumber(conn["from"], "connection.from"),
     to: parseNumber(conn["to"], "connection.to"),
     weight: parseNumber(conn["weight"], "connection.weight"),
     enabled: parseBoolean(conn["enabled"], "connection.enabled"),
+    ...(recurrent !== undefined ? { recurrent } : {}),
   };
 }
 
